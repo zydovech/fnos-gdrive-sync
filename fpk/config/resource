@@ -1,0 +1,13 @@
+{
+  "data-share": {
+    "shares": [
+      {
+        "name": "fngdrivesync/sync"
+      }
+    ]
+  },
+  "api-scope": [
+    "trim.file.sharedAccess",
+    "trim.file.path"
+  ]
+}

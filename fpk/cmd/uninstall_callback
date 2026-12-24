@@ -1,0 +1,26 @@
+#!/bin/bash
+set -u
+
+DATA_ACTION="${wizard_data_action:-keep}"
+APPNAME="${TRIM_APPNAME:-fngdrivesync}"
+DATA_DIR="${TRIM_PKGVAR:-}"
+
+case "${DATA_ACTION}" in
+  delete)
+    if [ -z "${DATA_DIR}" ] || [ ! -d "${DATA_DIR}" ]; then
+      exit 0
+    elif [ "$(basename "${DATA_DIR}")" != "${APPNAME}" ]; then
+      echo "安全保护：拒绝删除非本应用数据目录 ${DATA_DIR}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+      exit 1
+    else
+      rm -rf "${DATA_DIR}" || {
+        echo "删除应用数据目录失败：${DATA_DIR}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+        exit 1
+      }
+    fi
+    ;;
+  *)
+    ;;
+esac
+
+exit 0

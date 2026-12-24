@@ -1,0 +1,33 @@
+[
+  {
+    "stepTitle": "确认卸载",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "您即将卸载「Google Drive 同步」。卸载不会删除您 NAS 共享文件夹或 Google Drive 云端的业务文件。请选择如何处理应用自身配置（账号凭据、同步任务、代理设置与日志）："
+      },
+      {
+        "type": "radio",
+        "field": "wizard_data_action",
+        "label": "应用配置与数据保留选项",
+        "initValue": "keep",
+        "options": [
+          {
+            "label": "保留应用配置（推荐）- 重装后可自动恢复账号、代理与同步任务",
+            "value": "keep"
+          },
+          {
+            "label": "删除全部应用配置与日志 - 此操作不可恢复",
+            "value": "delete"
+          }
+        ],
+        "rules": [
+          {
+            "required": true,
+            "message": "请选择应用数据的处理方式"
+          }
+        ]
+      }
+    ]
+  }
+]

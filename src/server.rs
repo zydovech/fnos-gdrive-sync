@@ -1,0 +1,1019 @@
+use axum::{
+    Json, Router,
+    body::Body,
+    extract::{Path, Query, Request, State},
+    http::{HeaderMap, StatusCode, Uri, header},
+    middleware::{self, Next},
+    response::{
+        IntoResponse, Redirect, Response,
+        sse::{Event, KeepAlive, Sse},
+    },
+    routing::{delete, get, post, put},
+};
+use chrono::Utc;
+use futures_util::stream::Stream;
+use rust_embed::RustEmbed;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::convert::Infallible;
+use std::fs;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio_stream::StreamExt;
+use tokio_stream::wrappers::BroadcastStream;
+
+use crate::fnos_api::FnosOpenApiClient;
+use crate::models::{
+    APP_DISPLAY_NAME, APP_NAME, APP_VERSION, BUILTIN_EXCLUDE_PRESETS, GlobalSettings,
+    ProxyConfig, RemoteAccount, RemoteAccountView, SyncTask,
+};
+use crate::rclone::{
+    RcloneClient, build_oauth_url, exchange_oauth_code, test_proxy, validate_rclone_token_json,
+    validate_service_account_json,
+};
+use crate::scheduler::{Scheduler, parse_cron_expr, preview_cron_next};
+use crate::store::{Store, atomic_write_file, new_short_id};
+use crate::syncer::SyncManager;
+use crate::watcher::FileWatcher;
+
+#[derive(RustEmbed)]
+#[folder = "web/"]
+struct WebAssets;
+
+pub struct AppState {
+    pub store: Arc<Store>,
+    pub fnos_api: FnosOpenApiClient,
+    pub rclone: RcloneClient,
+    pub syncer: Arc<SyncManager>,
+    pub scheduler: Arc<Scheduler>,
+    pub watcher: Arc<FileWatcher>,
+    pub gateway_prefix: String,
+    pub rclone_version: String,
+    pub dev_mode: bool,
+}
+
+pub fn build_router(state: Arc<AppState>, require_gateway_admin: bool) -> Router {
+    let prefix = state.gateway_prefix.trim_end_matches('/').to_string();
+    let prefix_slash = format!("{prefix}/");
+
+    let api_and_ui = Router::new()
+        .route("/api/system/info", get(api_system_info))
+        .route("/api/fs/roots", get(api_fs_roots))
+        .route("/api/fs/list", get(api_fs_list))
+        .route("/api/fs/mkdir", post(api_fs_mkdir))
+        .route("/api/fnos/folders/refresh", post(api_fnos_refresh_folders))
+        .route("/api/fnos/folders", delete(api_fnos_delete_folder))
+        .route("/api/settings", get(api_get_settings).put(api_save_settings))
+        .route("/api/proxy/test", post(api_proxy_test))
+        .route("/api/accounts", get(api_list_accounts))
+        .route("/api/accounts/oauth/url", post(api_oauth_url))
+        .route("/api/accounts/oauth/exchange", post(api_oauth_exchange))
+        .route("/api/accounts/token", post(api_account_token))
+        .route("/api/accounts/service-account", post(api_account_sa))
+        .route("/api/accounts/{id}", delete(api_delete_account))
+        .route("/api/accounts/{id}/test", post(api_test_account))
+        .route("/api/accounts/{id}/dirs", get(api_account_dirs))
+        .route("/api/accounts/{id}/mkdir", post(api_account_mkdir))
+        .route("/api/tasks", get(api_list_tasks).post(api_create_task))
+        .route(
+            "/api/tasks/{id}",
+            put(api_update_task).delete(api_delete_task),
+        )
+        .route("/api/tasks/{id}/run", post(api_run_task))
+        .route("/api/tasks/{id}/stop", post(api_stop_task))
+        .route("/api/cron/preview", post(api_cron_preview))
+        .route("/api/progress", get(api_get_progress))
+        .route("/api/runs", get(api_list_runs).delete(api_clear_runs))
+        .route("/api/runs/{id}/log", get(api_get_run_log))
+        .route("/api/events", get(api_sse_events))
+        .fallback(serve_static_asset)
+        .with_state(Arc::clone(&state));
+
+    let redirect_target = prefix_slash.clone();
+    let mut root = Router::new()
+        .route(
+            &prefix,
+            get(move || async move { Redirect::permanent(&redirect_target) }),
+        )
+        .nest(&prefix, api_and_ui.clone())
+        .merge(api_and_ui);
+
+    if require_gateway_admin {
+        root = root.layer(middleware::from_fn(gateway_admin_guard));
+    }
+
+    root
+}
+
+async fn gateway_admin_guard(req: Request, next: Next) -> Response {
+    let is_admin = req
+        .headers()
+        .get("x-trim-isadmin")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+
+    if !is_admin {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": "权限不足：仅限飞牛 NAS 管理员访问 Google Drive 同步管理面板"
+            })),
+        )
+            .into_response();
+    }
+
+    next.run(req).await
+}
+
+async fn serve_static_asset(uri: Uri) -> Response {
+    let mut path = uri.path().trim_start_matches('/');
+    if path.is_empty() {
+        path = "index.html";
+    }
+    if let Some(file) = WebAssets::get(path) {
+        let mime = if path.ends_with(".mjs") || path.ends_with(".js") {
+            "application/javascript; charset=utf-8".to_string()
+        } else {
+            mime_guess::from_path(path)
+                .first_or_octet_stream()
+                .to_string()
+        };
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, mime)
+            .header(header::CACHE_CONTROL, "no-cache")
+            .body(Body::from(file.data.into_owned()))
+            .unwrap();
+    }
+    // SPA fallback to index.html for non-API routes
+    if !path.starts_with("api/") {
+        if let Some(index) = WebAssets::get("index.html") {
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                .header(header::CACHE_CONTROL, "no-cache")
+                .body(Body::from(index.data.into_owned()))
+                .unwrap();
+        }
+    }
+    (StatusCode::NOT_FOUND, Json(json!({ "error": "资源不存在" }))).into_response()
+}
+
+fn err_resp(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<serde_json::Value>) {
+    (status, Json(json!({ "error": msg.into() })))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FsEntry {
+    name: String,
+    path: String,
+    semantic_path: String,
+    source: String,
+    removable: bool,
+    is_dir: bool,
+}
+
+async fn sync_fnos_roots(state: &AppState) {
+    if state.fnos_api.is_available() {
+        if let Ok(paths) = state.fnos_api.get_shared_accessible_folders().await {
+            state.store.set_dynamic_roots(paths);
+        }
+    }
+}
+
+async fn build_enriched_roots(state: &AppState) -> Vec<FsEntry> {
+    let raw_entries = state.store.root_entries();
+    let paths: Vec<String> = raw_entries.iter().map(|(p, _, _)| p.clone()).collect();
+    let semantic_map = state.fnos_api.convert_paths(&paths, "zh-CN").await;
+
+    raw_entries
+        .into_iter()
+        .map(|(p, src, removable)| {
+            let semantic = semantic_map.get(&p).cloned().unwrap_or_else(|| p.clone());
+            let name = std::path::Path::new(&semantic)
+                .file_name()
+                .or_else(|| std::path::Path::new(&p).file_name())
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| semantic.clone());
+            FsEntry {
+                name,
+                path: p,
+                semantic_path: semantic,
+                source: src.to_string(),
+                removable,
+                is_dir: true,
+            }
+        })
+        .collect()
+}
+
+// --- System & Filesystem Endpoints ---
+
+async fn api_system_info(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    sync_fnos_roots(&state).await;
+    let trim_user = headers
+        .get("x-trim-username")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or(if state.dev_mode { "本地调试管理员" } else { "管理员" });
+    let via_gateway = headers.contains_key("x-trim-userid");
+    let settings = state.store.get_settings();
+    let root_details = build_enriched_roots(&state).await;
+
+    Json(json!({
+        "appName": APP_NAME,
+        "displayName": APP_DISPLAY_NAME,
+        "version": APP_VERSION,
+        "rcloneVersion": state.rclone_version,
+        "username": trim_user,
+        "viaGateway": via_gateway,
+        "fnosOpenApiAvailable": state.fnos_api.is_available(),
+        "allowedRoots": state.store.allowed_roots(),
+        "rootDetails": root_details,
+        "watcher": state.watcher.status(),
+        "activeCount": state.syncer.active_progress().len(),
+        "accountCount": state.store.list_accounts().len(),
+        "taskCount": state.store.list_tasks().len(),
+        "proxyEnabled": settings.proxy.enabled,
+        "proxyMasked": settings.proxy.masked_url(),
+        "excludePresets": BUILTIN_EXCLUDE_PRESETS,
+    }))
+}
+
+async fn api_fs_roots(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    sync_fnos_roots(&state).await;
+    let roots = build_enriched_roots(&state).await;
+    Json(json!({
+        "roots": roots,
+        "fnosOpenApiAvailable": state.fnos_api.is_available()
+    }))
+}
+
+async fn api_fnos_refresh_folders(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    sync_fnos_roots(&state).await;
+    state.watcher.reload();
+    let roots = build_enriched_roots(&state).await;
+    state.syncer.broadcast_state_changed("folders");
+    Json(json!({
+        "ok": true,
+        "roots": roots,
+        "fnosOpenApiAvailable": state.fnos_api.is_available()
+    }))
+}
+
+#[derive(Deserialize)]
+struct DeleteFnosFolderReq {
+    path: String,
+}
+
+async fn api_fnos_delete_folder(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<DeleteFnosFolderReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let target = req.path.trim();
+    if target.is_empty() {
+        return Err(err_resp(StatusCode::BAD_REQUEST, "目录路径不能为空"));
+    }
+    if !state.fnos_api.is_available() {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "当前未连接飞牛开放 API，请在「应用中心 → 应用设置 → 文件夹权限」中管理授权目录",
+        ));
+    }
+    state
+        .fnos_api
+        .del_shared_accessible_folder(target)
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_GATEWAY, e.to_string()))?;
+
+    sync_fnos_roots(&state).await;
+    state.watcher.reload();
+    let roots = build_enriched_roots(&state).await;
+    state.syncer.broadcast_state_changed("folders");
+    Ok(Json(json!({ "ok": true, "roots": roots })))
+}
+
+#[derive(Deserialize)]
+struct FsListQuery {
+    path: String,
+}
+
+async fn api_fs_list(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<FsListQuery>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let resolved = match state.store.validate_local_path(&q.path, true) {
+        Ok(r) => r,
+        Err(_) => {
+            sync_fnos_roots(&state).await;
+            state
+                .store
+                .validate_local_path(&q.path, true)
+                .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?
+        }
+    };
+
+    let read_dir = fs::read_dir(&resolved)
+        .map_err(|e| err_resp(StatusCode::FORBIDDEN, format!("无法读取目录内容: {e}")))?;
+
+    let mut entries = Vec::new();
+    for item in read_dir.flatten() {
+        let Ok(ft) = item.file_type() else { continue };
+        if !ft.is_dir() {
+            continue;
+        }
+        let name = item.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path_str = item.path().to_string_lossy().to_string();
+        entries.push(FsEntry {
+            name,
+            semantic_path: path_str.clone(),
+            path: path_str,
+            source: "subdir".to_string(),
+            removable: false,
+            is_dir: true,
+        });
+    }
+    entries.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+
+    let parent = resolved.parent().and_then(|p| {
+        let ps = p.to_string_lossy().to_string();
+        if state.store.validate_local_path(&ps, true).is_ok() {
+            Some(ps)
+        } else {
+            None
+        }
+    });
+
+    let cur_str = resolved.to_string_lossy().to_string();
+    let sem_map = state
+        .fnos_api
+        .convert_paths(&[cur_str.clone()], "zh-CN")
+        .await;
+    let semantic_cur = sem_map
+        .get(&cur_str)
+        .cloned()
+        .unwrap_or_else(|| cur_str.clone());
+
+    Ok(Json(json!({
+        "path": cur_str,
+        "semanticPath": semantic_cur,
+        "parent": parent,
+        "entries": entries
+    })))
+}
+
+#[derive(Deserialize)]
+struct FsMkdirReq {
+    parent: String,
+    name: String,
+}
+
+async fn api_fs_mkdir(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<FsMkdirReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let name = req.name.trim();
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name == "." || name == ".." {
+        return Err(err_resp(StatusCode::BAD_REQUEST, "文件夹名称不合法"));
+    }
+    let parent = match state.store.validate_local_path(&req.parent, true) {
+        Ok(r) => r,
+        Err(_) => {
+            sync_fnos_roots(&state).await;
+            state
+                .store
+                .validate_local_path(&req.parent, true)
+                .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?
+        }
+    };
+    let target = parent.join(name);
+    let valid_target = state
+        .store
+        .validate_local_path(&target.to_string_lossy(), false)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+
+    fs::create_dir_all(&valid_target)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("创建文件夹失败: {e}")))?;
+
+    Ok(Json(json!({
+        "ok": true,
+        "path": valid_target.to_string_lossy()
+    })))
+}
+
+// --- Settings & Proxy ---
+
+async fn api_get_settings(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    Json(state.store.get_settings().sanitized())
+}
+
+async fn api_save_settings(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<GlobalSettings>,
+) -> Result<Json<GlobalSettings>, (StatusCode, Json<serde_json::Value>)> {
+    let saved = state
+        .store
+        .save_settings(payload)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state.syncer.broadcast_state_changed("settings");
+    Ok(Json(saved.sanitized()))
+}
+
+async fn api_proxy_test(
+    State(state): State<Arc<AppState>>,
+    Json(mut proxy_cfg): Json<ProxyConfig>,
+) -> impl IntoResponse {
+    if proxy_cfg.password == "__KEEP__" {
+        proxy_cfg.password = state.store.get_settings().proxy.password;
+    }
+    let result = test_proxy(&proxy_cfg).await;
+    Json(result)
+}
+
+// --- Google Drive Accounts ---
+
+async fn api_list_accounts(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let views: Vec<RemoteAccountView> = state
+        .store
+        .list_accounts()
+        .into_iter()
+        .map(|a| a.to_view())
+        .collect();
+    Json(json!({ "accounts": views }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OAuthUrlReq {
+    client_id: String,
+}
+
+async fn api_oauth_url(
+    Json(req): Json<OAuthUrlReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let url = build_oauth_url(&req.client_id, &new_short_id())
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(json!({ "url": url })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OAuthExchangeReq {
+    display_name: String,
+    client_id: String,
+    client_secret: String,
+    code_or_url: String,
+    #[serde(default)]
+    root_folder_id: String,
+    #[serde(default)]
+    team_drive: String,
+}
+
+async fn api_oauth_exchange(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<OAuthExchangeReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let display_name = req.display_name.trim();
+    if display_name.is_empty() {
+        return Err(err_resp(StatusCode::BAD_REQUEST, "请填写账号备注名称"));
+    }
+    let settings = state.store.get_settings();
+    let (token_json, email) = exchange_oauth_code(
+        &settings.proxy,
+        &req.client_id,
+        &req.client_secret,
+        &req.code_or_url,
+    )
+    .await
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+
+    let now = Utc::now();
+    let acc = state
+        .store
+        .save_account(RemoteAccount {
+            id: String::new(),
+            remote_name: String::new(),
+            display_name: display_name.to_string(),
+            auth_type: "oauth".to_string(),
+            client_id: req.client_id.trim().to_string(),
+            client_secret: req.client_secret.trim().to_string(),
+            token_json,
+            service_account_file: String::new(),
+            root_folder_id: req.root_folder_id.trim().to_string(),
+            team_drive: req.team_drive.trim().to_string(),
+            email,
+            quota: None,
+            created_at: now,
+            updated_at: now,
+        })
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    // Best-effort quota check immediately after adding account.
+    if let Ok(q) = state
+        .rclone
+        .about(state.store.rclone_conf(), &settings.proxy, &acc.remote_name)
+        .await
+    {
+        let _ = state.store.update_account_quota(&acc.id, Some(q), None);
+    }
+
+    let final_acc = state.store.get_account(&acc.id).unwrap_or(acc);
+    state.syncer.broadcast_state_changed("accounts");
+    Ok(Json(json!({ "account": final_acc.to_view() })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TokenImportReq {
+    display_name: String,
+    token_json: String,
+    #[serde(default)]
+    client_id: String,
+    #[serde(default)]
+    client_secret: String,
+    #[serde(default)]
+    root_folder_id: String,
+    #[serde(default)]
+    team_drive: String,
+}
+
+async fn api_account_token(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<TokenImportReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let display_name = req.display_name.trim();
+    if display_name.is_empty() {
+        return Err(err_resp(StatusCode::BAD_REQUEST, "请填写账号备注名称"));
+    }
+    let clean_token = validate_rclone_token_json(&req.token_json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+
+    let now = Utc::now();
+    let acc = state
+        .store
+        .save_account(RemoteAccount {
+            id: String::new(),
+            remote_name: String::new(),
+            display_name: display_name.to_string(),
+            auth_type: "rclone_token".to_string(),
+            client_id: req.client_id.trim().to_string(),
+            client_secret: req.client_secret.trim().to_string(),
+            token_json: clean_token,
+            service_account_file: String::new(),
+            root_folder_id: req.root_folder_id.trim().to_string(),
+            team_drive: req.team_drive.trim().to_string(),
+            email: String::new(),
+            quota: None,
+            created_at: now,
+            updated_at: now,
+        })
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let settings = state.store.get_settings();
+    if let Ok(q) = state
+        .rclone
+        .about(state.store.rclone_conf(), &settings.proxy, &acc.remote_name)
+        .await
+    {
+        let _ = state.store.update_account_quota(&acc.id, Some(q), None);
+    }
+
+    let final_acc = state.store.get_account(&acc.id).unwrap_or(acc);
+    state.syncer.broadcast_state_changed("accounts");
+    Ok(Json(json!({ "account": final_acc.to_view() })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ServiceAccountReq {
+    display_name: String,
+    service_account_json: String,
+    #[serde(default)]
+    root_folder_id: String,
+    #[serde(default)]
+    team_drive: String,
+}
+
+async fn api_account_sa(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<ServiceAccountReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let display_name = req.display_name.trim();
+    if display_name.is_empty() {
+        return Err(err_resp(StatusCode::BAD_REQUEST, "请填写账号备注名称"));
+    }
+    let (formatted, email) = validate_service_account_json(&req.service_account_json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+
+    let id = new_short_id();
+    let sa_path = state.store.sa_dir().join(format!("sa_{id}.json"));
+    atomic_write_file(&sa_path, formatted.as_bytes(), 0o600)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let now = Utc::now();
+    let acc = state
+        .store
+        .save_account(RemoteAccount {
+            id,
+            remote_name: String::new(),
+            display_name: display_name.to_string(),
+            auth_type: "service_account".to_string(),
+            client_id: String::new(),
+            client_secret: String::new(),
+            token_json: String::new(),
+            service_account_file: sa_path.to_string_lossy().to_string(),
+            root_folder_id: req.root_folder_id.trim().to_string(),
+            team_drive: req.team_drive.trim().to_string(),
+            email,
+            quota: None,
+            created_at: now,
+            updated_at: now,
+        })
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let settings = state.store.get_settings();
+    if let Ok(q) = state
+        .rclone
+        .about(state.store.rclone_conf(), &settings.proxy, &acc.remote_name)
+        .await
+    {
+        let _ = state.store.update_account_quota(&acc.id, Some(q), None);
+    }
+
+    let final_acc = state.store.get_account(&acc.id).unwrap_or(acc);
+    state.syncer.broadcast_state_changed("accounts");
+    Ok(Json(json!({ "account": final_acc.to_view() })))
+}
+
+async fn api_delete_account(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    state
+        .store
+        .delete_account(&id)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    state.syncer.broadcast_state_changed("accounts");
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn api_test_account(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let acc = state
+        .store
+        .get_account(&id)
+        .ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "账号不存在"))?;
+    let settings = state.store.get_settings();
+    let quota = state
+        .rclone
+        .about(state.store.rclone_conf(), &settings.proxy, &acc.remote_name)
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let _ = state
+        .store
+        .update_account_quota(&acc.id, Some(quota.clone()), None);
+    Ok(Json(json!({ "ok": true, "quota": quota })))
+}
+
+#[derive(Deserialize)]
+struct RemoteDirsQuery {
+    #[serde(default)]
+    path: String,
+}
+
+async fn api_account_dirs(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(q): Query<RemoteDirsQuery>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let acc = state
+        .store
+        .get_account(&id)
+        .ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "账号不存在"))?;
+    let settings = state.store.get_settings();
+    let entries = state
+        .rclone
+        .list_dirs(
+            state.store.rclone_conf(),
+            &settings.proxy,
+            &acc.remote_name,
+            &q.path,
+        )
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_GATEWAY, e.to_string()))?;
+    Ok(Json(json!({
+        "path": q.path.trim().trim_matches('/'),
+        "entries": entries
+    })))
+}
+
+#[derive(Deserialize)]
+struct RemoteMkdirReq {
+    path: String,
+}
+
+async fn api_account_mkdir(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(req): Json<RemoteMkdirReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let acc = state
+        .store
+        .get_account(&id)
+        .ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "账号不存在"))?;
+    let settings = state.store.get_settings();
+    state
+        .rclone
+        .mkdir(
+            state.store.rclone_conf(),
+            &settings.proxy,
+            &acc.remote_name,
+            &req.path,
+        )
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_GATEWAY, e.to_string()))?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+// --- Sync Tasks ---
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TaskListItem {
+    #[serde(flatten)]
+    task: SyncTask,
+    running: bool,
+    account_name: String,
+    local_semantic_path: String,
+}
+
+async fn api_list_tasks(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let accounts = state.store.list_accounts();
+    let raw_tasks = state.store.list_tasks();
+    let local_paths: Vec<String> = raw_tasks.iter().map(|t| t.local_path.clone()).collect();
+    let semantic_map = state.fnos_api.convert_paths(&local_paths, "zh-CN").await;
+
+    let tasks: Vec<TaskListItem> = raw_tasks
+        .into_iter()
+        .map(|mut t| {
+            t.next_run_at = state.scheduler.next_run_for(&t.id);
+            let running = state.syncer.is_task_running(&t.id);
+            let account_name = accounts
+                .iter()
+                .find(|a| a.id == t.remote_id)
+                .map(|a| a.display_name.clone())
+                .unwrap_or_else(|| "未知账号".to_string());
+            let local_semantic_path = semantic_map
+                .get(&t.local_path)
+                .cloned()
+                .unwrap_or_else(|| t.local_path.clone());
+            TaskListItem {
+                task: t,
+                running,
+                account_name,
+                local_semantic_path,
+            }
+        })
+        .collect();
+    Json(json!({ "tasks": tasks }))
+}
+
+fn validate_task_input(state: &AppState, task: &mut SyncTask) -> Result<(), String> {
+    task.name = task.name.trim().to_string();
+    if task.name.is_empty() {
+        return Err("请填写任务名称".to_string());
+    }
+    if task.direction != "upload" && task.direction != "download" {
+        return Err("同步方向仅支持 upload（上传到 Google Drive）或 download（从 Google Drive 拉取）".to_string());
+    }
+    if task.mode != "copy" && task.mode != "sync" {
+        return Err("同步模式仅支持 copy（增量备份）或 sync（完全镜像）".to_string());
+    }
+    if state.store.get_account(&task.remote_id).is_none() {
+        return Err("请先选择有效的 Google Drive 账号".to_string());
+    }
+    let must_exist = task.direction == "upload";
+    let resolved = state
+        .store
+        .validate_local_path(&task.local_path, must_exist)
+        .map_err(|e| e.to_string())?;
+    task.local_path = resolved.to_string_lossy().to_string();
+    task.remote_path = task.remote_path.trim().trim_matches('/').to_string();
+
+    if task.schedule_type == "cron" {
+        parse_cron_expr(&task.cron_expr).map_err(|e| e.to_string())?;
+    } else if task.schedule_type == "interval" {
+        if task.interval_minutes < 5 {
+            return Err("定时同步间隔至少为 5 分钟".to_string());
+        }
+    } else {
+        task.schedule_type = "manual".to_string();
+    }
+
+    if task.direction == "download" {
+        // Real-time fsnotify watch only applies to NAS -> Google Drive direction.
+        task.watch_enabled = false;
+    }
+    Ok(())
+}
+
+async fn api_create_task(
+    State(state): State<Arc<AppState>>,
+    Json(mut task): Json<SyncTask>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    sync_fnos_roots(&state).await;
+    task.id.clear();
+    validate_task_input(&state, &mut task)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+
+    let mut saved = state
+        .store
+        .save_task(task)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state.scheduler.reload();
+    state.watcher.reload();
+    saved.next_run_at = state.scheduler.next_run_for(&saved.id);
+    state.syncer.broadcast_state_changed("tasks");
+    Ok(Json(json!({ "task": saved })))
+}
+
+async fn api_update_task(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(mut task): Json<SyncTask>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    if state.store.get_task(&id).is_none() {
+        return Err(err_resp(StatusCode::NOT_FOUND, "同步任务不存在"));
+    }
+    sync_fnos_roots(&state).await;
+    task.id = id;
+    validate_task_input(&state, &mut task)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+
+    let mut saved = state
+        .store
+        .save_task(task)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state.scheduler.reload();
+    state.watcher.reload();
+    saved.next_run_at = state.scheduler.next_run_for(&saved.id);
+    state.syncer.broadcast_state_changed("tasks");
+    Ok(Json(json!({ "task": saved })))
+}
+
+async fn api_delete_task(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    if state.syncer.is_task_running(&id) {
+        return Err(err_resp(
+            StatusCode::CONFLICT,
+            "该任务正在执行同步，请先停止后再删除",
+        ));
+    }
+    state
+        .store
+        .delete_task(&id)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    state.scheduler.reload();
+    state.watcher.reload();
+    state.syncer.broadcast_state_changed("tasks");
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct RunTaskReq {
+    #[serde(default)]
+    dry_run: bool,
+}
+
+async fn api_run_task(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    payload: Option<Json<RunTaskReq>>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    sync_fnos_roots(&state).await;
+    let dry_run = payload.map(|p| p.dry_run).unwrap_or(false);
+    let rec = state
+        .syncer
+        .start_task(&id, "manual", dry_run)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(json!({ "run": rec })))
+}
+
+async fn api_stop_task(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    state
+        .syncer
+        .cancel_task(&id)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct CronPreviewReq {
+    expr: String,
+}
+
+async fn api_cron_preview(
+    Json(req): Json<CronPreviewReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let times = preview_cron_next(&req.expr, 5)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(json!({ "nextRuns": times })))
+}
+
+// --- Progress, History, Logs & SSE ---
+
+async fn api_get_progress(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    Json(json!({ "active": state.syncer.active_progress() }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListRunsQuery {
+    #[serde(default)]
+    task_id: Option<String>,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+async fn api_list_runs(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<ListRunsQuery>,
+) -> impl IntoResponse {
+    let limit = q.limit.unwrap_or(50).min(200);
+    let runs = state.store.list_run_records(q.task_id.as_deref(), limit);
+    Json(json!({ "runs": runs }))
+}
+
+async fn api_clear_runs(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    state
+        .store
+        .clear_run_history()
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn api_get_run_log(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    let rec = state
+        .store
+        .get_run_record(&id)
+        .ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "运行记录不存在"))?;
+
+    if rec.log_file.is_empty() {
+        return Ok((StatusCode::OK, "暂无日志内容").into_response());
+    }
+
+    let content = fs::read(&rec.log_file)
+        .unwrap_or_else(|_| "日志文件已清理或暂未生成".as_bytes().to_vec());
+    // Cap returned log size to the last 512 KB for smooth browser rendering.
+    const MAX_BYTES: usize = 512 * 1024;
+    let slice = if content.len() > MAX_BYTES {
+        &content[content.len() - MAX_BYTES..]
+    } else {
+        &content[..]
+    };
+    let text = String::from_utf8_lossy(slice).into_owned();
+
+    Ok(Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .body(Body::from(text))
+        .unwrap())
+}
+
+async fn api_sse_events(
+    State(state): State<Arc<AppState>>,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let rx = state.syncer.subscribe();
+    let stream = BroadcastStream::new(rx).filter_map(|msg| match msg {
+        Ok(payload) => serde_json::to_string(&payload)
+            .ok()
+            .map(|data| Ok(Event::default().event(&payload.kind).data(data))),
+        Err(_) => None,
+    });
+
+    Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(20))
+            .text("ping"),
+    )
+}

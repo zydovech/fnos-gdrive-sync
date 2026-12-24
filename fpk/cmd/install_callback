@@ -1,0 +1,6 @@
+#!/bin/bash
+set -u
+mkdir -p "${TRIM_PKGVAR}/logs" "${TRIM_PKGVAR}/sa" 2>/dev/null || true
+chmod 700 "${TRIM_PKGVAR}" "${TRIM_PKGVAR}/logs" "${TRIM_PKGVAR}/sa" 2>/dev/null || true
+chmod +x "${TRIM_APPDEST}/bin/fngdrivesync" "${TRIM_APPDEST}/bin/rclone" 2>/dev/null || true
+exit 0

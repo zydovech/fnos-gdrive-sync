@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Google Drive 同步 · 飞牛 fnOS</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <rect width="36" height="36" rx="10" fill="url(#g1)"/>
+            <path d="M13.2 10.5h9.6l6.1 10.6h-5.3L18 11.4l-5.6 9.7H7.1l6.1-10.6z" fill="#fff" opacity=".95"/>
+            <path d="M10.4 23.2h15.2l-2.6 4.3H13l-2.6-4.3z" fill="#A5F3FC"/>
+            <defs>
+              <linearGradient id="g1" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#2563EB"/>
+                <stop offset="1" stop-color="#0EA5E9"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Google Drive 同步</div>
+          <div class="brand-sub" id="sidebarVersion">fnOS 原生应用 · Rust</div>
+        </div>
+      </div>
+
+      <nav class="nav" role="tablist">
+        <button class="nav-item active" data-tab="overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+          <span>总览与实时监控</span>
+          <span class="nav-badge hidden" id="navActiveBadge">0</span>
+        </button>
+        <button class="nav-item" data-tab="tasks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12v-3a3 3 0 0 1 3-3h13m-3-3 3 3-3 3"/><path d="M20 12v3a3 3 0 0 1-3 3H4m3 3-3-3 3-3"/></svg>
+          <span>同步任务</span>
+        </button>
+        <button class="nav-item" data-tab="accounts">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+          <span>Google Drive 账号</span>
+        </button>
+        <button class="nav-item" data-tab="logs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+          <span>历史与同步日志</span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>代理与全局设置</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-pill" id="sseStatusPill">
+          <span class="dot dot-ok"></span>
+          <span>实时通道已连接</span>
+        </div>
+        <div class="engine-meta" id="engineMeta">引擎加载中...</div>
+      </div>
+    </aside>
+
+    <!-- Main workspace -->
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <h1 class="page-title" id="pageTitle">总览与实时监控</h1>
+          <p class="page-desc" id="pageDesc">查看飞牛 NAS 与 Google Drive 同步状态、实时进度与监控事件</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="user-chip" id="userChip">管理员</span>
+          <button class="btn btn-primary" id="topCreateTaskBtn">+ 新建同步任务</button>
+        </div>
+      </header>
+
+      <div id="globalBanner" class="alert-banner hidden" role="alert"></div>
+
+      <!-- TAB 1: Overview -->
+      <section class="tab-panel active" id="tab-overview">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">已连接 Google 账号</div>
+            <div class="kpi-value" id="kpiAccounts">0</div>
+            <div class="kpi-foot" id="kpiAccountsFoot">点击「Google Drive 账号」绑定</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">同步任务</div>
+            <div class="kpi-value" id="kpiTasks">0</div>
+            <div class="kpi-foot" id="kpiTasksFoot">正在运行 0 个</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">实时文件监控</div>
+            <div class="kpi-value" id="kpiWatcher">0</div>
+            <div class="kpi-foot" id="kpiWatcherFoot">未开启实时监控</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">网络代理状态</div>
+            <div class="kpi-value kpi-value-sm" id="kpiProxy">直连</div>
+            <div class="kpi-foot" id="kpiProxyFoot">可在「代理与全局设置」配置</div>
+          </div>
+        </div>
+
+        <!-- Quick start guide when empty -->
+        <div class="card guide-card hidden" id="quickStartCard">
+          <div class="card-header">
+            <h2>快速开始 · 三步完成飞牛数据同步</h2>
+          </div>
+          <div class="guide-steps">
+            <div class="guide-step">
+              <div class="step-num">1</div>
+              <div>
+                <div class="step-title">配置代理（如网络需要）</div>
+                <p>若飞牛所在网络无法直连 Google，先到「代理与全局设置」填入 HTTP / SOCKS5 代理并测试连通性。</p>
+                <button class="btn btn-sm btn-ghost" data-goto="settings">前往代理设置</button>
+              </div>
+            </div>
+            <div class="guide-step">
+              <div class="step-num">2</div>
+              <div>
+                <div class="step-title">连接 Google Drive 账号</div>
+                <p>支持自有 Google OAuth 网页授权、rclone Token 导入或 Service Account 密钥，全程无需 SSH。</p>
+                <button class="btn btn-sm btn-ghost" data-goto="accounts">绑定 Google 账号</button>
+              </div>
+            </div>
+            <div class="guide-step">
+              <div class="step-num">3</div>
+              <div>
+                <div class="step-title">创建单向备份或镜像任务</div>
+                <p>选择飞牛授权目录与云端文件夹，开启定时同步或文件变动实时自动上传，支持试运行预览。</p>
+                <button class="btn btn-sm btn-primary" id="guideCreateTaskBtn">立即新建任务</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active live progress panel -->
+        <div class="card">
+          <div class="card-header">
+            <h2>正在进行的同步任务</h2>
+            <span class="muted" id="watcherTicker">实时监控待命中</span>
+          </div>
+          <div id="liveProgressList" class="live-list">
+            <div class="empty-state">当前没有正在运行的同步任务。你可以在「同步任务」页面手动触发或配置定时 / 实时自动同步。</div>
+          </div>
+        </div>
+
+        <!-- Recent history -->
+        <div class="card">
+          <div class="card-header">
+            <h2>最近同步记录</h2>
+            <button class="btn btn-sm btn-ghost" data-goto="logs">查看全部日志</button>
+          </div>
+          <div id="recentRunsContainer">
+            <div class="empty-state">暂无运行记录</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Tasks -->
+      <section class="tab-panel" id="tab-tasks">
+        <div class="toolbar">
+          <div class="muted">管理飞牛本地目录与 Google Drive 之间的单向备份、镜像同步、定时与实时监控规则</div>
+          <button class="btn btn-primary" id="btnNewTask">+ 新建同步任务</button>
+        </div>
+        <div id="tasksGrid" class="tasks-grid">
+          <div class="empty-state">暂无同步任务，点击右上角「新建同步任务」开始配置。</div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Accounts -->
+      <section class="tab-panel" id="tab-accounts">
+        <div class="grid-2-asym">
+          <!-- Left: connected accounts -->
+          <div class="card">
+            <div class="card-header">
+              <h2>已连接的 Google Drive 账号</h2>
+              <button class="btn btn-sm btn-ghost" id="btnRefreshAccounts">刷新</button>
+            </div>
+            <div id="accountsList" class="accounts-list">
+              <div class="empty-state">尚未连接任何 Google Drive 账号，请在右侧完成授权添加。</div>
+            </div>
+          </div>
+
+          <!-- Right: add account wizard -->
+          <div class="card">
+            <div class="card-header">
+              <h2>添加 Google Drive 账号</h2>
+            </div>
+
+            <div class="subtabs" id="authMethodTabs">
+              <button class="subtab active" data-auth-tab="oauth">OAuth 应用授权（推荐）</button>
+              <button class="subtab" data-auth-tab="token">rclone Token 导入</button>
+              <button class="subtab" data-auth-tab="sa">Service Account</button>
+            </div>
+
+            <!-- Method 1: OAuth -->
+            <div class="auth-pane active" id="auth-pane-oauth">
+              <details class="help-box">
+                <summary>如何获取 Google OAuth Client ID 与 Secret？（4 步免费申请）</summary>
+                <ol>
+                  <li>打开 <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud Console</a>，新建或选择一个项目。</li>
+                  <li>左侧「API 和服务 → 库」搜索并启用 <strong>Google Drive API</strong>。</li>
+                  <li>进入「OAuth 同意屏幕」（外部 / External），填写应用名称并在<strong>测试用户</strong>中加入你的 Gmail 邮箱。</li>
+                  <li>进入「凭据 → 创建凭据 → OAuth 客户端 ID」，应用类型选择<strong>桌面应用（Desktop app）</strong>，即可获得 Client ID 与 Client Secret。</li>
+                </ol>
+              </details>
+
+              <div class="form-group">
+                <label>账号备注名称 <span class="req">*</span></label>
+                <input type="text" id="oauthDisplayName" placeholder="例如：个人主盘 / 家庭照片备份盘" />
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>Client ID <span class="req">*</span></label>
+                  <input type="text" id="oauthClientId" placeholder="xxxx.apps.googleusercontent.com" />
+                </div>
+                <div class="form-group">
+                  <label>Client Secret <span class="req">*</span></label>
+                  <input type="password" id="oauthClientSecret" placeholder="GOCSPX-..." />
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>限定根目录 ID（可选）</label>
+                  <input type="text" id="oauthRootFolderId" placeholder="留空表示整个云端硬盘" />
+                </div>
+                <div class="form-group">
+                  <label>共享云端硬盘 Team Drive ID（可选）</label>
+                  <input type="text" id="oauthTeamDrive" placeholder="仅企业/团队盘需要填写" />
+                </div>
+              </div>
+
+              <div class="oauth-step-box">
+                <div class="oauth-step-title">第 1 步：生成并打开 Google 授权页面</div>
+                <div class="inline-actions">
+                  <button class="btn btn-secondary" id="btnGenOAuthUrl" type="button">生成授权链接</button>
+                  <a id="oauthOpenLink" class="btn btn-primary hidden" target="_blank" rel="noopener">在新标签页打开授权</a>
+                  <button class="btn btn-ghost btn-sm hidden" id="btnCopyOAuthUrl" type="button">复制链接</button>
+                </div>
+                <input type="text" id="oauthGeneratedUrl" class="mono-input hidden" readonly />
+              </div>
+
+              <div class="oauth-step-box">
+                <div class="oauth-step-title">第 2 步：粘贴跳转后的地址栏内容完成绑定</div>
+                <p class="hint">在浏览器同意授权后，页面会跳转到 <code>http://127.0.0.1:53682/?code=...</code> 并提示「无法访问此网站」，这完全正常！请直接复制浏览器地址栏中的<strong>完整 URL</strong>（或其中的 <code>code</code> 参数）粘贴到下方：</p>
+                <div class="form-group">
+                  <textarea id="oauthCallbackInput" rows="2" placeholder="http://127.0.0.1:53682/?state=...&code=4/0A...&scope=..."></textarea>
+                </div>
+                <button class="btn btn-primary btn-full" id="btnExchangeOAuth" type="button">完成授权并绑定账号</button>
+              </div>
+            </div>
+
+            <!-- Method 2: rclone Token -->
+            <div class="auth-pane" id="auth-pane-token">
+              <div class="info-callout">
+                <p>如果你不想创建 Google Cloud 项目，可在任意可访问 Google 的电脑上安装 rclone，运行下方命令完成登录：</p>
+                <div class="code-line">
+                  <code>rclone authorize "drive"</code>
+                  <button class="btn btn-sm btn-ghost" id="btnCopyRcloneCmd" type="button">复制</button>
+                </div>
+                <p class="hint">将终端输出的 <code>{"access_token":...,"refresh_token":...}</code> 完整 JSON 粘贴到下方即可。</p>
+              </div>
+
+              <div class="form-group">
+                <label>账号备注名称 <span class="req">*</span></label>
+                <input type="text" id="tokDisplayName" placeholder="例如：我的 Google Drive" />
+              </div>
+              <div class="form-group">
+                <label>rclone Token JSON <span class="req">*</span></label>
+                <textarea id="tokJsonInput" rows="4" class="mono-input" placeholder='{"access_token":"...","token_type":"Bearer","refresh_token":"...","expiry":"..."}'></textarea>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>限定根目录 ID（可选）</label>
+                  <input type="text" id="tokRootFolderId" placeholder="留空表示整个云端硬盘" />
+                </div>
+                <div class="form-group">
+                  <label>Team Drive ID（可选）</label>
+                  <input type="text" id="tokTeamDrive" placeholder="可选" />
+                </div>
+              </div>
+              <button class="btn btn-primary btn-full" id="btnSaveTokenAccount" type="button">保存 Token 并添加账号</button>
+            </div>
+
+            <!-- Method 3: Service Account -->
+            <div class="auth-pane" id="auth-pane-sa">
+              <div class="info-callout">
+                <p>适用于 Google Workspace 共享云端硬盘或已向服务账号邮箱共享的文件夹。密钥 JSON 将以 <code>0600</code> 权限保存在应用私有数据目录中。</p>
+              </div>
+              <div class="form-group">
+                <label>账号备注名称 <span class="req">*</span></label>
+                <input type="text" id="saDisplayName" placeholder="例如：团队共享盘 SA" />
+              </div>
+              <div class="form-group">
+                <label>Service Account JSON 内容 <span class="req">*</span></label>
+                <textarea id="saJsonInput" rows="6" class="mono-input" placeholder='{"type":"service_account","project_id":"...","private_key":"...","client_email":"..."}'></textarea>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>共享文件夹 Root Folder ID（可选）</label>
+                  <input type="text" id="saRootFolderId" placeholder="共享给服务账号的文件夹 ID" />
+                </div>
+                <div class="form-group">
+                  <label>Team Drive ID（可选）</label>
+                  <input type="text" id="saTeamDrive" placeholder="共享云端硬盘 ID" />
+                </div>
+              </div>
+              <button class="btn btn-primary btn-full" id="btnSaveSaAccount" type="button">导入密钥并添加账号</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: Logs & History -->
+      <section class="tab-panel" id="tab-logs">
+        <div class="toolbar">
+          <div class="inline-actions">
+            <select id="logTaskFilter" class="select-compact">
+              <option value="">全部同步任务</option>
+            </select>
+            <button class="btn btn-sm btn-ghost" id="btnRefreshLogs">刷新记录</button>
+          </div>
+          <button class="btn btn-sm btn-danger-ghost" id="btnClearLogs">清空历史记录</button>
+        </div>
+        <div class="card">
+          <div id="runsTableContainer">
+            <div class="empty-state">暂无同步历史记录</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: Settings & Proxy -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="grid-2">
+          <!-- Proxy card -->
+          <div class="card">
+            <div class="card-header">
+              <h2>网络代理配置（HTTP / SOCKS5）</h2>
+              <label class="switch">
+                <input type="checkbox" id="proxyEnabled" />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <p class="hint" style="margin-bottom:14px;">代理配置将统一作用于 Google OAuth 令牌换取、云盘配额查询、云端目录浏览与全部 rclone 同步进程。</p>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label>代理协议</label>
+                <select id="proxyScheme">
+                  <option value="http">HTTP</option>
+                  <option value="https">HTTPS</option>
+                  <option value="socks5">SOCKS5</option>
+                  <option value="socks5h">SOCKS5H（远程 DNS 解析）</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>代理主机 IP / 域名</label>
+                <input type="text" id="proxyHost" placeholder="例如：127.0.0.1 或 192.168.1.2" />
+              </div>
+              <div class="form-group" style="max-width:120px;">
+                <label>端口</label>
+                <input type="number" id="proxyPort" min="1" max="65535" placeholder="7890" />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label>认证用户名（可选）</label>
+                <input type="text" id="proxyUser" placeholder="无认证请留空" />
+              </div>
+              <div class="form-group">
+                <label>认证密码（可选）</label>
+                <input type="password" id="proxyPass" placeholder="留空或保持不变" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>绕过代理列表（NO_PROXY）</label>
+              <input type="text" id="proxyNoProxy" placeholder="localhost,127.0.0.1,::1" />
+            </div>
+
+            <div class="inline-actions" style="margin-top:12px;">
+              <button class="btn btn-secondary" id="btnTestProxy" type="button">测试连接 Google API</button>
+              <button class="btn btn-primary" id="btnSaveSettings1" type="button">保存配置</button>
+            </div>
+            <div id="proxyTestResult" class="test-result hidden"></div>
+          </div>
+
+          <!-- Global transfer tuning -->
+          <div class="card">
+            <div class="card-header">
+              <h2>全局传输性能与日志策略</h2>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>默认并发传输数（--transfers）</label>
+                <input type="number" id="setTransfers" min="1" max="32" value="4" />
+                <span class="hint">同时上传/下载的文件数量，推荐 4–8</span>
+              </div>
+              <div class="form-group">
+                <label>文件比对线程数（--checkers）</label>
+                <input type="number" id="setCheckers" min="1" max="64" value="8" />
+                <span class="hint">并行扫描元数据线程数，推荐 8–16</span>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label>全局带宽限速（--bwlimit）</label>
+                <input type="text" id="setBwLimit" placeholder="留空不限速，例如 10M 或 500K" />
+              </div>
+              <div class="form-group">
+                <label>Google Drive 分片大小</label>
+                <select id="setChunkSize">
+                  <option value="8M">8M（省内存）</option>
+                  <option value="16M">16M</option>
+                  <option value="32M" selected>32M（推荐，均衡）</option>
+                  <option value="64M">64M（大文件高速）</option>
+                  <option value="128M">128M（大内存高速）</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label>失败自动重试次数</label>
+                <input type="number" id="setRetries" min="1" max="10" value="3" />
+              </div>
+              <div class="form-group">
+                <label>同步日志保留天数</label>
+                <input type="number" id="setLogDays" min="1" max="365" value="14" />
+              </div>
+            </div>
+
+            <div style="margin-top:12px;">
+              <button class="btn btn-primary" id="btnSaveSettings2" type="button">保存全部设置</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- fnOS authorized folders panel -->
+        <div class="card" style="margin-top:16px;">
+          <div class="card-header">
+            <h2>飞牛 fnOS 已授权同步文件夹</h2>
+            <div class="inline-actions">
+              <button class="btn btn-sm btn-primary" id="btnAddFnosFolder" type="button">+ 从飞牛选择文件夹</button>
+              <button class="btn btn-sm btn-ghost" id="btnRefreshFnosFolders" type="button">刷新授权列表</button>
+              <button class="btn btn-sm btn-ghost hidden" id="btnOpenFnosSettings" type="button">打开飞牛应用设置</button>
+            </div>
+          </div>
+          <p class="hint" style="margin-bottom:12px;">
+            点击<strong>「+ 从飞牛选择文件夹」</strong>可在应用内直接弹出飞牛原生文件夹选择器（支持「我的文件 / 他人共享 / 外接存储 / 远程挂载 / 团队空间」），选择后立即完成授权，无需重启应用。
+            （旧版飞牛系统也可在「应用中心 → Google Drive 同步 → 应用设置 → 文件夹权限」中手动添加。）
+          </p>
+          <div id="authorizedRootsList" class="roots-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: Create / Edit Task -->
+  <div class="modal-backdrop hidden" id="taskModal">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3 id="taskModalTitle">新建同步任务</h3>
+        <button class="icon-btn" data-close-modal="taskModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="taskId" />
+
+        <div class="form-row">
+          <div class="form-group" style="flex:2;">
+            <label>任务名称 <span class="req">*</span></label>
+            <input type="text" id="taskName" placeholder="例如：家庭相册自动备份到 Google Drive" />
+          </div>
+          <div class="form-group" style="flex:0 0 110px;">
+            <label>启用任务</label>
+            <div style="padding-top:6px;">
+              <label class="switch">
+                <input type="checkbox" id="taskEnabled" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>同步方向</label>
+            <select id="taskDirection">
+              <option value="upload">飞牛本地 → Google Drive（上传备份）</option>
+              <option value="download">Google Drive → 飞牛本地（云端拉取）</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>同步模式</label>
+            <select id="taskMode">
+              <option value="copy">增量备份（copy · 仅新增/更新，不删目标文件，最安全）</option>
+              <option value="sync">完全镜像（sync · 目标与源完全一致，会删除多余文件）</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>飞牛本地文件夹 <span class="req">*</span></label>
+          <div class="input-with-btn">
+            <input type="text" id="taskLocalPath" placeholder="点击右侧「从飞牛选择」或输入已授权路径 /vol1/..." />
+            <button class="btn btn-primary" type="button" id="btnPickFnosNative">从飞牛选择</button>
+            <button class="btn btn-secondary" type="button" id="btnPickLocalDir">浏览子目录</button>
+          </div>
+          <span class="hint" id="taskLocalSemanticHint">支持在应用内直接选择飞牛中的任意文件夹（自动完成授权），也可在已授权目录下浏览选择子目录。</span>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>目标 Google Drive 账号 <span class="req">*</span></label>
+            <select id="taskRemoteId"></select>
+          </div>
+          <div class="form-group">
+            <label>Google Drive 云端目录（留空为根目录）</label>
+            <div class="input-with-btn">
+              <input type="text" id="taskRemotePath" placeholder="例如：NAS-Backup/Photos" />
+              <button class="btn btn-secondary" type="button" id="btnPickRemoteDir">浏览云端</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mirror safety options -->
+        <div class="section-box hidden" id="syncSafetyBox">
+          <div class="section-box-title">镜像模式防误删保护</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="checkbox-label">
+                <input type="checkbox" id="taskUseTrash" checked />
+                <span>删除云端文件时先移入 Google Drive 回收站（推荐开启）</span>
+              </label>
+            </div>
+            <div class="form-group">
+              <label>被覆盖/删除文件归档目录（--backup-dir，可选）</label>
+              <input type="text" id="taskBackupDir" placeholder="例如：NAS-Archive/Deleted" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Schedule & Watch -->
+        <div class="section-box">
+          <div class="section-box-title">自动化触发策略（定时 + 实时监控）</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>定时计划</label>
+              <select id="taskScheduleType">
+                <option value="manual">仅手动执行</option>
+                <option value="interval">固定间隔定时同步</option>
+                <option value="cron">Cron 表达式定时同步</option>
+              </select>
+            </div>
+            <div class="form-group hidden" id="intervalGroup">
+              <label>间隔时间（分钟，最少 5 分钟）</label>
+              <select id="taskIntervalMinutes">
+                <option value="15">每 15 分钟</option>
+                <option value="30">每 30 分钟</option>
+                <option value="60" selected>每 1 小时</option>
+                <option value="180">每 3 小时</option>
+                <option value="360">每 6 小时</option>
+                <option value="720">每 12 小时</option>
+                <option value="1440">每 24 小时</option>
+              </select>
+            </div>
+            <div class="form-group hidden" id="cronGroup">
+              <label>5 段式 Cron 表达式（分 时 日 月 周）</label>
+              <div class="input-with-btn">
+                <input type="text" id="taskCronExpr" placeholder="0 3 * * *" class="mono-input" />
+                <button class="btn btn-sm btn-ghost" type="button" id="btnPreviewCron">预览时间</button>
+              </div>
+              <div class="cron-presets">
+                <button type="button" class="chip-btn" data-cron="0 3 * * *">每天 03:00</button>
+                <button type="button" class="chip-btn" data-cron="0 */2 * * *">每 2 小时</button>
+                <button type="button" class="chip-btn" data-cron="30 2 * * 0">每周日 02:30</button>
+              </div>
+              <div id="cronPreviewBox" class="hint hidden"></div>
+            </div>
+          </div>
+
+          <div class="watch-row" id="watchOptionRow">
+            <label class="checkbox-label">
+              <input type="checkbox" id="taskWatchEnabled" />
+              <span><strong>开启文件变动实时监控（inotify）</strong>：本地目录有文件新增/修改后自动触发同步</span>
+            </label>
+            <div class="debounce-input hidden" id="watchDebounceBox">
+              <span>防抖延迟</span>
+              <input type="number" id="taskWatchDebounce" min="5" max="600" value="15" />
+              <span>秒（等待连续写入结束后再同步）</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Excludes -->
+        <div class="section-box">
+          <div class="section-box-title">文件排除规则过滤（Exclude）</div>
+          <div id="excludePresetsContainer" class="preset-checks"></div>
+          <div class="form-group" style="margin-top:8px;">
+            <label>自定义排除规则（每行一条 rclone glob 规则，支持 <code>*</code> 与 <code>**</code>）</label>
+            <textarea id="taskExcludeCustom" rows="3" class="mono-input" placeholder="*.iso&#10;cache/**&#10;private/*.key"></textarea>
+          </div>
+        </div>
+
+        <!-- Task-level overrides -->
+        <details class="help-box">
+          <summary>高级传输参数覆盖（可选，留空沿用全局设置）</summary>
+          <div class="form-row" style="margin-top:10px;">
+            <div class="form-group">
+              <label>单任务限速（--bwlimit）</label>
+              <input type="text" id="taskBwLimit" placeholder="例如：5M" />
+            </div>
+            <div class="form-group">
+              <label>单任务并发数（0 表示沿用全局）</label>
+              <input type="number" id="taskTransfers" min="0" max="32" value="0" />
+            </div>
+          </div>
+        </details>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" data-close-modal="taskModal">取消</button>
+        <button class="btn btn-primary" id="btnSaveTask">保存任务</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Folder Picker (Local & Remote) -->
+  <div class="modal-backdrop hidden" id="pickerModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="pickerTitle">选择目录</h3>
+        <button class="icon-btn" data-close-modal="pickerModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="picker-bar">
+          <button class="btn btn-sm btn-ghost" id="btnPickerUp">返回上级</button>
+          <input type="text" id="pickerCurrentPath" class="mono-input" readonly />
+          <button class="btn btn-sm btn-primary hidden" id="btnPickerAddFnos" type="button">+ 从飞牛添加</button>
+          <button class="btn btn-sm btn-secondary" id="btnPickerNewDir">+ 新建文件夹</button>
+        </div>
+        <div id="pickerList" class="picker-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" data-close-modal="pickerModal">取消</button>
+        <button class="btn btn-primary" id="btnPickerConfirm">选择当前目录</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Log Viewer -->
+  <div class="modal-backdrop hidden" id="logModal">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3 id="logModalTitle">同步日志详情</h3>
+        <button class="icon-btn" data-close-modal="logModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="toolbar" style="margin-bottom:10px;">
+          <input type="text" id="logSearchInput" placeholder="输入关键字筛选日志行..." style="max-width:300px;" />
+          <div class="inline-actions">
+            <button class="btn btn-sm btn-ghost" id="btnCopyLogText">复制日志</button>
+            <button class="btn btn-sm btn-secondary" id="btnDownloadLog">下载 .log</button>
+          </div>
+        </div>
+        <pre id="logModalPre" class="log-terminal">加载中...</pre>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" data-close-modal="logModal">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script type="module" src="./fnos-bridge.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

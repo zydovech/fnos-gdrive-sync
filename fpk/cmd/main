@@ -1,0 +1,156 @@
+#!/bin/bash
+set -u
+
+APPNAME="${TRIM_APPNAME:-fngdrivesync}"
+BIN_PATH="${TRIM_APPDEST}/bin/fngdrivesync"
+RCLONE_PATH="${TRIM_APPDEST}/bin/rclone"
+DATA_DIR="${TRIM_PKGVAR}"
+LOG_FILE="${DATA_DIR}/service.log"
+PID_FILE="${DATA_DIR}/app.pid"
+SOCKET_PATH="${TRIM_APPDEST}/app.sock"
+GATEWAY_PREFIX="/app/fngdrivesync"
+
+mkdir -p "$DATA_DIR" 2>/dev/null || true
+
+log_msg() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"
+}
+
+is_running() {
+  local pid="$1"
+  [ -n "$pid" ] || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  if [ -r "/proc/$pid/cmdline" ]; then
+    tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "fngdrivesync" || return 1
+  fi
+  return 0
+}
+
+status_app() {
+  if [ -f "$PID_FILE" ]; then
+    local pid
+    pid="$(head -n 1 "$PID_FILE" 2>/dev/null | tr -d '[:space:]')"
+    if is_running "$pid"; then
+      return 0
+    fi
+    rm -f "$PID_FILE"
+  fi
+  return 1
+}
+
+start_app() {
+  if status_app; then
+    log_msg "$APPNAME is already running."
+    return 0
+  fi
+
+  if [ ! -x "$BIN_PATH" ]; then
+    echo "启动失败：缺少主程序 ${BIN_PATH}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    log_msg "ERROR: binary not executable: $BIN_PATH"
+    return 1
+  fi
+
+  if [ ! -x "$RCLONE_PATH" ]; then
+    echo "启动失败：缺少内置 rclone 引擎 ${RCLONE_PATH}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    log_msg "ERROR: rclone not executable: $RCLONE_PATH"
+    return 1
+  fi
+
+  rm -f "$SOCKET_PATH" 2>/dev/null || true
+  log_msg "Starting $APPNAME (socket=$SOCKET_PATH, data=$DATA_DIR)..."
+
+  RUST_LOG="${RUST_LOG:-info}" \
+  TRIM_PKGVAR="$DATA_DIR" \
+  TRIM_API_TOKEN="${TRIM_API_TOKEN:-}" \
+  TRIM_DATA_ACCESSIBLE_PATHS="${TRIM_DATA_ACCESSIBLE_PATHS:-}" \
+  TRIM_DATA_SHARE_PATHS="${TRIM_DATA_SHARE_PATHS:-}" \
+  "$BIN_PATH" \
+    --data-dir "$DATA_DIR" \
+    --rclone-bin "$RCLONE_PATH" \
+    --socket "$SOCKET_PATH" \
+    --gateway-prefix "$GATEWAY_PREFIX" \
+    >> "$LOG_FILE" 2>&1 &
+
+  local pid=$!
+  echo "$pid" > "$PID_FILE"
+
+  # Wait up to 5 seconds for process + unified gateway Unix socket readiness.
+  local waited=0
+  while [ "$waited" -lt 25 ]; do
+    if ! is_running "$pid"; then
+      echo "启动失败：服务进程异常退出，请查看日志 ${LOG_FILE}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+      log_msg "ERROR: process $pid exited prematurely."
+      rm -f "$PID_FILE" "$SOCKET_PATH"
+      return 1
+    fi
+    if [ -S "$SOCKET_PATH" ]; then
+      log_msg "Started successfully, pid=$pid, socket ready."
+      return 0
+    fi
+    sleep 0.2
+    waited=$((waited + 1))
+  done
+
+  echo "启动超时：未能创建统一网关通信套接字 ${SOCKET_PATH}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+  log_msg "ERROR: timed out waiting for socket $SOCKET_PATH."
+  kill -TERM "$pid" 2>/dev/null || true
+  rm -f "$PID_FILE" "$SOCKET_PATH"
+  return 1
+}
+
+stop_app() {
+  log_msg "Stopping $APPNAME..."
+
+  if [ ! -f "$PID_FILE" ]; then
+    rm -f "$SOCKET_PATH" 2>/dev/null || true
+    return 0
+  fi
+
+  local pid
+  pid="$(head -n 1 "$PID_FILE" 2>/dev/null | tr -d '[:space:]')"
+
+  if [ -z "$pid" ] || ! is_running "$pid"; then
+    rm -f "$PID_FILE" "$SOCKET_PATH" 2>/dev/null || true
+    return 0
+  fi
+
+  kill -TERM "$pid" 2>>"$LOG_FILE" || true
+
+  local count=0
+  while is_running "$pid" && [ "$count" -lt 15 ]; do
+    sleep 1
+    count=$((count + 1))
+  done
+
+  if is_running "$pid"; then
+    log_msg "Process did not exit on SIGTERM, sending SIGKILL."
+    kill -KILL "$pid" 2>>"$LOG_FILE" || true
+  fi
+
+  rm -f "$PID_FILE" "$SOCKET_PATH" 2>/dev/null || true
+  log_msg "Stopped."
+  return 0
+}
+
+case "${1:-}" in
+  start)
+    start_app
+    ;;
+  stop)
+    stop_app
+    ;;
+  status)
+    if status_app; then
+      exit 0
+    fi
+    exit 3
+    ;;
+  restart)
+    stop_app
+    start_app
+    ;;
+  *)
+    echo "Unknown command: ${1:-} (expected start|stop|status|restart)" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    exit 1
+    ;;
+esac

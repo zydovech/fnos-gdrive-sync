@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>飞牛文件夹授权回调 · Google Drive 同步</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      background: #f3f6fb;
+      color: #0f172a;
+    }
+    .box {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 24px 28px;
+      max-width: 420px;
+      text-align: center;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+    }
+    h1 { font-size: 17px; margin: 0 0 8px; }
+    p { font-size: 13.5px; color: #64748b; margin: 0 0 16px; }
+    button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 18px;
+      font-size: 13.5px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1 id="title">正在处理飞牛文件夹授权...</h1>
+    <p id="desc">授权结果将自动返回到原页面，若窗口未自动关闭，请点击下方按钮返回。</p>
+    <button onclick="window.close()">关闭窗口</button>
+  </div>
+  <script type="module">
+    import { TrimApp } from "./vendor/trim-web-app.mjs";
+
+    try {
+      const sdk = new TrimApp({ appName: "fngdrivesync" });
+      const result = sdk.parseAppAuthCallback(window.location.href);
+      const expectedState = sessionStorage.getItem("fngdrivesync_auth_state") || "";
+      if (expectedState && result.state && result.state !== expectedState) {
+        document.getElementById("title").textContent = "授权状态校验失败";
+        document.getElementById("desc").textContent = "请返回主页面重新发起文件夹选择。";
+      } else {
+        if (window.opener && !window.opener.closed) {
+          window.opener.postMessage(
+            { type: "fngdrivesync:auth-result", result },
+            window.location.origin
+          );
+          document.getElementById("title").textContent = "文件夹授权已完成";
+          document.getElementById("desc").textContent = "正在返回 Google Drive 同步面板...";
+          setTimeout(() => window.close(), 350);
+        } else {
+          document.getElementById("title").textContent =
+            result.status === "success" ? "文件夹授权已完成" : "已取消或未完成授权";
+          document.getElementById("desc").textContent =
+            "请切回原页面并点击「刷新授权列表」获取最新目录。";
+        }
+      }
+    } catch (err) {
+      document.getElementById("title").textContent = "解析授权结果失败";
+      document.getElementById("desc").textContent = String(err?.message || err);
+    }
+  </script>
+</body>
+</html>

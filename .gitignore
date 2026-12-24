@@ -1,0 +1,8 @@
+/target/
+/dist/
+/dev-data/
+/tools/fnpack
+/tools/rclone
+/fpk/app/bin/
+.DS_Store
+*.fpk
