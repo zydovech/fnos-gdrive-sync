@@ -295,15 +295,28 @@ fn format_error_chain(err: &(dyn std::error::Error + 'static)) -> String {
 }
 
 pub fn build_oauth_url(client_id: &str, state: &str) -> Result<String> {
+    build_oauth_url_with_redirect(client_id, state, OAUTH_REDIRECT_URI)
+}
+
+pub fn build_oauth_url_with_redirect(
+    client_id: &str,
+    state: &str,
+    redirect_uri: &str,
+) -> Result<String> {
     let cid = client_id.trim();
     if cid.is_empty() {
         bail!("请先填写 Google OAuth Client ID");
     }
+    let redir = if redirect_uri.trim().is_empty() {
+        OAUTH_REDIRECT_URI
+    } else {
+        redirect_uri.trim()
+    };
     let mut u = url::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")?;
     {
         let mut pairs = u.query_pairs_mut();
         pairs.append_pair("client_id", cid);
-        pairs.append_pair("redirect_uri", OAUTH_REDIRECT_URI);
+        pairs.append_pair("redirect_uri", redir);
         pairs.append_pair("response_type", "code");
         pairs.append_pair("scope", OAUTH_SCOPE);
         pairs.append_pair("access_type", "offline");
@@ -351,19 +364,41 @@ pub async fn exchange_oauth_code(
     client_secret: &str,
     raw_input: &str,
 ) -> Result<(String, String)> {
+    exchange_oauth_code_with_redirect(
+        proxy_cfg,
+        client_id,
+        client_secret,
+        raw_input,
+        OAUTH_REDIRECT_URI,
+    )
+    .await
+}
+
+pub async fn exchange_oauth_code_with_redirect(
+    proxy_cfg: &ProxyConfig,
+    client_id: &str,
+    client_secret: &str,
+    raw_input: &str,
+    redirect_uri: &str,
+) -> Result<(String, String)> {
     let code = extract_auth_code(raw_input)?;
     let cid = client_id.trim();
     let csec = client_secret.trim();
     if cid.is_empty() || csec.is_empty() {
         bail!("Client ID 与 Client Secret 不能为空");
     }
+    let redir = if redirect_uri.trim().is_empty() {
+        OAUTH_REDIRECT_URI
+    } else {
+        redirect_uri.trim()
+    };
 
     let client = build_http_client(proxy_cfg, 20)?;
     let body = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("code", &code)
         .append_pair("client_id", cid)
         .append_pair("client_secret", csec)
-        .append_pair("redirect_uri", OAUTH_REDIRECT_URI)
+        .append_pair("redirect_uri", redir)
         .append_pair("grant_type", "authorization_code")
         .finish();
 

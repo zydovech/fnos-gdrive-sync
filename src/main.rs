@@ -145,6 +145,7 @@ async fn main() -> Result<()> {
         syncer: Arc::clone(&syncer),
         scheduler: Arc::clone(&scheduler),
         watcher: Arc::clone(&watcher),
+        oauth_sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
         gateway_prefix: opts.gateway_prefix.clone(),
         rclone_version,
         dev_mode: opts.dev_mode,

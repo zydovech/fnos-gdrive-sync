@@ -15,20 +15,22 @@ use futures_util::stream::Stream;
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::fs;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
 
 use crate::fnos_api::FnosOpenApiClient;
 use crate::models::{
     APP_DISPLAY_NAME, APP_NAME, APP_VERSION, BUILTIN_EXCLUDE_PRESETS, GlobalSettings,
-    ProxyConfig, RemoteAccount, RemoteAccountView, SyncTask,
+    OAUTH_REDIRECT_URI, ProxyConfig, RemoteAccount, RemoteAccountView, SyncTask,
 };
 use crate::rclone::{
-    RcloneClient, build_oauth_url, exchange_oauth_code, test_proxy, validate_rclone_token_json,
+    RcloneClient, build_oauth_url, build_oauth_url_with_redirect, exchange_oauth_code,
+    exchange_oauth_code_with_redirect, test_proxy, validate_rclone_token_json,
     validate_service_account_json,
 };
 use crate::scheduler::{Scheduler, parse_cron_expr, preview_cron_next};
@@ -40,6 +42,17 @@ use crate::watcher::FileWatcher;
 #[folder = "web/"]
 struct WebAssets;
 
+#[derive(Clone, Debug)]
+pub struct PendingOAuthSession {
+    pub display_name: String,
+    pub client_id: String,
+    pub client_secret: String,
+    pub redirect_uri: String,
+    pub root_folder_id: String,
+    pub team_drive: String,
+    pub created_at: Instant,
+}
+
 pub struct AppState {
     pub store: Arc<Store>,
     pub fnos_api: FnosOpenApiClient,
@@ -47,6 +60,7 @@ pub struct AppState {
     pub syncer: Arc<SyncManager>,
     pub scheduler: Arc<Scheduler>,
     pub watcher: Arc<FileWatcher>,
+    pub oauth_sessions: Mutex<HashMap<String, PendingOAuthSession>>,
     pub gateway_prefix: String,
     pub rclone_version: String,
     pub dev_mode: bool,
@@ -66,6 +80,8 @@ pub fn build_router(state: Arc<AppState>, require_gateway_admin: bool) -> Router
         .route("/api/settings", get(api_get_settings).put(api_save_settings))
         .route("/api/proxy/test", post(api_proxy_test))
         .route("/api/accounts", get(api_list_accounts))
+        .route("/api/oauth/start", post(api_oauth_start))
+        .route("/api/oauth/callback", get(api_oauth_callback))
         .route("/api/accounts/oauth/url", post(api_oauth_url))
         .route("/api/accounts/oauth/exchange", post(api_oauth_exchange))
         .route("/api/accounts/token", post(api_account_token))
@@ -447,6 +463,239 @@ async fn api_list_accounts(State(state): State<Arc<AppState>>) -> impl IntoRespo
         .map(|a| a.to_view())
         .collect();
     Json(json!({ "accounts": views }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OAuthStartReq {
+    #[serde(default)]
+    display_name: String,
+    client_id: String,
+    client_secret: String,
+    #[serde(default)]
+    redirect_uri: String,
+    #[serde(default)]
+    root_folder_id: String,
+    #[serde(default)]
+    team_drive: String,
+}
+
+async fn api_oauth_start(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<OAuthStartReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let cid = req.client_id.trim();
+    let csec = req.client_secret.trim();
+    if cid.is_empty() || csec.is_empty() {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "请先填写 Google OAuth Client ID 与 Client Secret",
+        ));
+    }
+
+    let redirect_uri = if req.redirect_uri.trim().is_empty() {
+        OAUTH_REDIRECT_URI.to_string()
+    } else {
+        let trimmed = req.redirect_uri.trim();
+        let parsed = url::Url::parse(trimmed)
+            .map_err(|_| err_resp(StatusCode::BAD_REQUEST, "回调地址不是合法 URL"))?;
+        if parsed.scheme() != "http" && parsed.scheme() != "https" {
+            return Err(err_resp(StatusCode::BAD_REQUEST, "回调地址仅支持 http 或 https"));
+        }
+        trimmed.to_string()
+    };
+
+    let csrf_state = format!("{}{}", new_short_id(), new_short_id());
+    let auth_url = build_oauth_url_with_redirect(cid, &csrf_state, &redirect_uri)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+
+    {
+        let mut sessions = state.oauth_sessions.lock().unwrap();
+        let now = Instant::now();
+        sessions.retain(|_, v| now.duration_since(v.created_at) < Duration::from_secs(900));
+        sessions.insert(
+            csrf_state.clone(),
+            PendingOAuthSession {
+                display_name: req.display_name.trim().to_string(),
+                client_id: cid.to_string(),
+                client_secret: csec.to_string(),
+                redirect_uri: redirect_uri.clone(),
+                root_folder_id: req.root_folder_id.trim().to_string(),
+                team_drive: req.team_drive.trim().to_string(),
+                created_at: now,
+            },
+        );
+    }
+
+    Ok(Json(json!({
+        "url": auth_url,
+        "state": csrf_state,
+        "redirectUri": redirect_uri
+    })))
+}
+
+#[derive(Deserialize)]
+struct OAuthCallbackQuery {
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    error: String,
+}
+
+async fn api_oauth_callback(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<OAuthCallbackQuery>,
+) -> Response {
+    if !q.error.trim().is_empty() {
+        return oauth_popup_html(
+            false,
+            &format!("Google 授权未完成：{}", q.error.trim()),
+            "",
+        );
+    }
+    if q.state.trim().is_empty() || q.code.trim().is_empty() {
+        return oauth_popup_html(false, "缺少授权参数（code 或 state），请重试。", "");
+    }
+
+    let pending = {
+        let mut sessions = state.oauth_sessions.lock().unwrap();
+        sessions.remove(q.state.trim())
+    };
+    let Some(sess) = pending else {
+        return oauth_popup_html(
+            false,
+            "授权会话已过期或无效，请回到主页面重新点击「授权登录 Google Drive」。",
+            "",
+        );
+    };
+    if Instant::now().duration_since(sess.created_at) > Duration::from_secs(900) {
+        return oauth_popup_html(false, "授权超时（超过 15 分钟），请重新发起登录。", "");
+    }
+
+    let settings = state.store.get_settings();
+    let (token_json, email) = match exchange_oauth_code_with_redirect(
+        &settings.proxy,
+        &sess.client_id,
+        &sess.client_secret,
+        &q.code,
+        &sess.redirect_uri,
+    )
+    .await
+    {
+        Ok(res) => res,
+        Err(err) => {
+            return oauth_popup_html(false, &err.to_string(), "");
+        }
+    };
+
+    let display_name = if !sess.display_name.is_empty() {
+        sess.display_name
+    } else if !email.is_empty() {
+        email.clone()
+    } else {
+        "Google Drive".to_string()
+    };
+
+    let now = Utc::now();
+    let acc = match state.store.save_account(RemoteAccount {
+        id: String::new(),
+        remote_name: String::new(),
+        display_name: display_name.clone(),
+        auth_type: "oauth".to_string(),
+        client_id: sess.client_id,
+        client_secret: sess.client_secret,
+        token_json,
+        service_account_file: String::new(),
+        root_folder_id: sess.root_folder_id,
+        team_drive: sess.team_drive,
+        email: email.clone(),
+        quota: None,
+        created_at: now,
+        updated_at: now,
+    }) {
+        Ok(a) => a,
+        Err(err) => {
+            return oauth_popup_html(false, &format!("保存账号配置失败：{err}"), "");
+        }
+    };
+
+    if let Ok(quota) = state
+        .rclone
+        .about(state.store.rclone_conf(), &settings.proxy, &acc.remote_name)
+        .await
+    {
+        let _ = state.store.update_account_quota(&acc.id, Some(quota), None);
+    }
+
+    state.syncer.broadcast_state_changed("accounts");
+    oauth_popup_html(
+        true,
+        &format!(
+            "已成功授权登录 Google Drive{}",
+            if email.is_empty() {
+                String::new()
+            } else {
+                format!("（{email}）")
+            }
+        ),
+        &display_name,
+    )
+}
+
+fn oauth_popup_html(ok: bool, message: &str, display_name: &str) -> Response {
+    let payload = json!({
+        "type": "fngdrivesync:google-oauth-done",
+        "ok": ok,
+        "message": message,
+        "displayName": display_name,
+    });
+    let safe_msg = message
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let title = if ok { "Google Drive 授权成功" } else { "Google Drive 授权失败" };
+    let color = if ok { "#059669" } else { "#dc2626" };
+    let html = format!(
+        r#"<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{title}</title>
+  <style>
+    body {{ font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; background:#f8fafc; color:#0f172a; }}
+    .card {{ background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:28px 32px; max-width:420px; text-align:center; box-shadow:0 10px 28px rgba(15,23,42,.08); }}
+    h1 {{ font-size:18px; margin:0 0 10px; color:{color}; }}
+    p {{ font-size:13.5px; color:#475569; margin:0 0 18px; line-height:1.6; }}
+    button {{ background:#2563eb; color:#fff; border:none; border-radius:8px; padding:8px 20px; font-size:13.5px; cursor:pointer; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>{title}</h1>
+    <p>{safe_msg}</p>
+    <button onclick="window.close()">返回同步面板</button>
+  </div>
+  <script>
+    try {{
+      if (window.opener && !window.opener.closed) {{
+        window.opener.postMessage({payload}, window.location.origin);
+        if ({ok_js}) setTimeout(() => window.close(), 700);
+      }}
+    }} catch (_) {{}}
+  </script>
+</body>
+</html>"#,
+        ok_js = if ok { "true" } else { "false" }
+    );
+
+    Response::builder()
+        .status(if ok { StatusCode::OK } else { StatusCode::BAD_REQUEST })
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .body(Body::from(html))
+        .unwrap()
 }
 
 #[derive(Deserialize)]
