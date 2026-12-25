@@ -30,24 +30,30 @@
 
         <nav class="nav-pills" role="tablist">
           <button class="nav-pill active" data-tab="sync" type="button">
-            <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            <span class="nav-ico-wrap">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              <span class="pill-count hidden" id="navActiveBadge">0</span>
+            </span>
             <span>同步任务</span>
-            <span class="pill-count hidden" id="navActiveBadge">0</span>
           </button>
           <button class="nav-pill" data-tab="logs" type="button">
-            <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span class="nav-ico-wrap">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            </span>
             <span>日志</span>
           </button>
           <button class="nav-pill" data-tab="settings" type="button">
-            <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span class="nav-ico-wrap">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span class="pill-dot hidden" id="navUpdateDot" title="发现新版本"></span>
+            </span>
             <span>设置</span>
-            <span class="pill-dot hidden" id="navUpdateDot" title="发现新版本"></span>
           </button>
         </nav>
 
         <div class="header-right">
-          <button class="btn btn-google btn-sm" id="headerAuthBtn" type="button">
-            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+          <button class="btn btn-google btn-sm header-auth-btn" id="headerAuthBtn" type="button">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
               <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
               <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
               <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
@@ -85,16 +91,19 @@
             </div>
           </div>
 
-          <div class="card live-section hidden" id="liveSectionCard">
-            <div class="card-head">
-              <h2>正在同步</h2>
-              <span class="muted" id="watcherTicker"></span>
+          <section class="section-block hidden" id="liveSectionCard">
+            <div class="section-head">
+              <div class="head-left">
+                <h2>正在同步</h2>
+                <span class="live-pulse-dot" aria-hidden="true"></span>
+              </div>
+              <span class="muted section-meta" id="watcherTicker"></span>
             </div>
-            <div id="liveProgressList" class="stack-sm"></div>
-          </div>
+            <div id="liveProgressList" class="stack-md"></div>
+          </section>
 
-          <div class="card">
-            <div class="card-head">
+          <section class="section-block">
+            <div class="section-head">
               <div class="head-left">
                 <h2>同步任务</h2>
                 <span class="mini-badge hidden" id="watcherCountBadge"></span>
@@ -105,7 +114,7 @@
               </button>
             </div>
             <div id="tasksList" class="task-list"></div>
-          </div>
+          </section>
         </div>
 
         <!-- View 1B: Single Task Detail -->
@@ -126,93 +135,109 @@
 
       <!-- TAB 2: LOGS -->
       <section class="panel" id="tab-logs">
-        <div class="card">
-          <div class="card-head logs-head">
+        <section class="section-block">
+          <div class="section-head logs-head">
             <h2>同步记录</h2>
-            <div class="row-actions logs-controls">
-              <select id="logTaskFilter" class="select-sm">
+            <div class="logs-controls">
+              <select id="logTaskFilter" class="select-sm" aria-label="按任务筛选">
                 <option value="">全部任务</option>
               </select>
-              <button class="btn btn-ghost btn-sm" id="btnRefreshLogs" type="button">刷新</button>
-              <button class="btn btn-danger-ghost btn-sm" id="btnClearLogs" type="button">清空</button>
+              <div class="logs-btns">
+                <button class="btn btn-secondary btn-sm" id="btnRefreshLogs" type="button">
+                  <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                  <span>刷新</span>
+                </button>
+                <button class="btn btn-danger-soft btn-sm" id="btnClearLogs" type="button">清空</button>
+              </div>
             </div>
           </div>
-          <div id="runsTableContainer"></div>
-        </div>
+          <div class="card card-flush" id="runsTableContainer"></div>
+        </section>
       </section>
 
       <!-- TAB 3: SETTINGS -->
       <section class="panel" id="tab-settings">
         <!-- Google Drive Accounts -->
-        <div class="card account-strip" id="accountStripCard"></div>
+        <section class="section-block account-strip" id="accountStripCard"></section>
 
         <!-- fnOS Folders -->
-        <div class="card">
-          <div class="card-head">
-            <div>
+        <section class="section-block">
+          <div class="section-head section-head-stack">
+            <div class="section-title-group">
               <h2>已授权文件夹</h2>
               <p class="sub-hint">管理员可在选择器「存储空间」中浏览并授权全盘目录</p>
             </div>
-            <div class="row-actions">
-              <button class="btn btn-soft btn-sm" id="btnAddFnosFolder" type="button">+ 从飞牛选择</button>
-              <button class="btn btn-ghost btn-sm" id="btnRefreshFnosFolders" type="button">刷新</button>
-              <button class="btn btn-ghost btn-sm hidden" id="btnOpenFnosSettings" type="button">系统设置</button>
+            <div class="toolbar-row">
+              <button class="btn btn-soft btn-sm toolbar-main" id="btnAddFnosFolder" type="button">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                <span>从飞牛选择</span>
+              </button>
+              <button class="btn btn-secondary btn-sm" id="btnRefreshFnosFolders" type="button">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                <span>刷新</span>
+              </button>
+              <button class="btn btn-secondary btn-sm hidden" id="btnOpenFnosSettings" type="button">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span>系统设置</span>
+              </button>
             </div>
           </div>
-          <div id="authorizedRootsList" class="stack-sm"></div>
-        </div>
+          <div id="authorizedRootsList" class="card card-flush grouped-list"></div>
+        </section>
 
         <!-- Transfer Tuning -->
-        <div class="card">
-          <div class="card-head">
+        <section class="section-block">
+          <div class="section-head">
             <h2>传输参数</h2>
-            <span class="muted tabular" id="engineFooterMeta"></span>
+            <span class="meta-chip tabular" id="engineFooterMeta"></span>
           </div>
-          <div class="form-row settings-grid">
-            <div class="field">
-              <label>并发传输数</label>
-              <input type="number" id="setTransfers" min="1" max="32" value="4" />
+          <div class="card">
+            <div class="form-row settings-grid">
+              <div class="field">
+                <label for="setTransfers">并发传输数</label>
+                <input type="number" id="setTransfers" min="1" max="32" value="4" />
+              </div>
+              <div class="field">
+                <label for="setCheckers">比对线程数</label>
+                <input type="number" id="setCheckers" min="1" max="64" value="8" />
+              </div>
+              <div class="field">
+                <label for="setBwLimit">全局限速（如 10M）</label>
+                <input type="text" id="setBwLimit" placeholder="留空不限速" value="10M" />
+              </div>
+              <div class="field">
+                <label for="setChunkSize">上传分片</label>
+                <select id="setChunkSize">
+                  <option value="8M">8M</option>
+                  <option value="16M">16M</option>
+                  <option value="32M" selected>32M（推荐）</option>
+                  <option value="64M">64M</option>
+                  <option value="128M">128M</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="setRetries">失败重试次数</label>
+                <input type="number" id="setRetries" min="1" max="10" value="3" />
+              </div>
+              <div class="field">
+                <label for="setLogDays">日志保留天数</label>
+                <input type="number" id="setLogDays" min="1" max="365" value="14" />
+              </div>
             </div>
-            <div class="field">
-              <label>比对线程数</label>
-              <input type="number" id="setCheckers" min="1" max="64" value="8" />
-            </div>
-            <div class="field">
-              <label>全局限速（如 10M）</label>
-              <input type="text" id="setBwLimit" placeholder="留空不限速" value="10M" />
-            </div>
-            <div class="field">
-              <label>上传分片</label>
-              <select id="setChunkSize">
-                <option value="8M">8M</option>
-                <option value="16M">16M</option>
-                <option value="32M" selected>32M（推荐）</option>
-                <option value="64M">64M</option>
-                <option value="128M">128M</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>失败重试次数</label>
-              <input type="number" id="setRetries" min="1" max="10" value="3" />
-            </div>
-            <div class="field">
-              <label>日志保留天数</label>
-              <input type="number" id="setLogDays" min="1" max="365" value="14" />
+            <div class="card-form-actions">
+              <button class="btn btn-primary" id="btnSaveSettings2" type="button">保存参数</button>
             </div>
           </div>
-          <div style="margin-top:14px;">
-            <button class="btn btn-primary btn-sm" id="btnSaveSettings2" type="button">保存</button>
-          </div>
-        </div>
+        </section>
 
         <!-- Software Auto-Update (Minimalist) -->
-        <div class="card">
-          <div class="card-head">
+        <section class="section-block">
+          <div class="section-head">
             <div class="head-left">
               <h2>软件更新</h2>
-              <span class="badge badge-gray" id="updateCurrentVerBadge">v1.3.5</span>
+              <span class="badge badge-gray" id="updateCurrentVerBadge">v1.3.6</span>
             </div>
-            <label class="row-actions" style="gap:8px; cursor:pointer;" title="开启后将在空闲时自动下载并热更新到最新版本">
+            <label class="switch-inline" title="开启后将在空闲时自动下载并热更新到最新版本">
               <span class="muted">自动更新</span>
               <span class="switch">
                 <input type="checkbox" id="updateAutoInstall" checked />
@@ -220,29 +245,30 @@
               </span>
             </label>
           </div>
-
-          <div class="update-status-box" id="updateStatusBox">
-            <div class="update-status-top">
-              <div class="update-status-msg" id="updateStatusMsg">尚未检查更新</div>
-              <span class="muted tabular" id="updateLastChecked"></span>
-            </div>
-            <div class="update-progress-wrap hidden" id="updateProgressWrap">
-              <div class="progress-track">
-                <div class="progress-fill" id="updateProgressBar" style="width:0%"></div>
+          <div class="card">
+            <div class="update-status-box" id="updateStatusBox">
+              <div class="update-status-top">
+                <div class="update-status-msg" id="updateStatusMsg">尚未检查更新</div>
+                <span class="muted tabular" id="updateLastChecked"></span>
               </div>
-              <div class="sub-hint tabular" id="updateProgressMeta"></div>
+              <div class="update-progress-wrap hidden" id="updateProgressWrap">
+                <div class="progress-track">
+                  <div class="progress-fill" id="updateProgressBar" style="width:0%"></div>
+                </div>
+                <div class="sub-hint tabular" id="updateProgressMeta"></div>
+              </div>
+              <details class="fold hidden" id="updateNotesFold" style="margin-top:10px;">
+                <summary id="updateNotesSummary">查看更新日志</summary>
+                <pre class="update-notes-pre" id="updateNotesPre"></pre>
+              </details>
             </div>
-            <details class="fold hidden" id="updateNotesFold" style="margin-top:10px;">
-              <summary id="updateNotesSummary">查看更新日志</summary>
-              <pre class="update-notes-pre" id="updateNotesPre"></pre>
-            </details>
-          </div>
 
-          <div class="row-actions" style="margin-top:12px;">
-            <button class="btn btn-primary btn-sm hidden" id="btnApplyUpdate" type="button">立即更新</button>
-            <button class="btn btn-secondary btn-sm" id="btnCheckUpdate" type="button">检查更新</button>
+            <div class="update-actions">
+              <button class="btn btn-primary btn-sm hidden" id="btnApplyUpdate" type="button">立即更新</button>
+              <button class="btn btn-secondary btn-sm" id="btnCheckUpdate" type="button">检查更新</button>
+            </div>
           </div>
-        </div>
+        </section>
       </section>
     </main>
   </div>
@@ -252,7 +278,7 @@
     <div class="modal">
       <div class="modal-header">
         <h3>登录 Google Drive</h3>
-        <button class="icon-btn" data-close-modal="authModal" type="button">&times;</button>
+        <button class="icon-btn" data-close-modal="authModal" type="button" aria-label="关闭">&times;</button>
       </div>
       <div class="modal-body">
         <div class="quick-auth-hero">
@@ -281,7 +307,7 @@
           <div class="quick-step2-tip">
             在 Google 页面点击<strong>「允许」</strong>后，浏览器会跳转到一个显示无法访问的 <code>127.0.0.1</code> 页面（属正常现象），<strong>复制地址栏链接粘贴到下方即可自动登录</strong>：
           </div>
-          <div class="input-group" style="margin-top:10px;">
+          <div class="input-group quick-callback-row" style="margin-top:10px;">
             <input type="text" id="quickCallbackInput" class="mono" placeholder="粘贴 http://127.0.0.1:53682/?state=...&code=..." autocomplete="off" />
             <button class="btn btn-primary btn-sm" id="btnQuickComplete" type="button">完成登录</button>
           </div>
@@ -463,7 +489,7 @@
               <select id="taskRemoteId" class="inline-account-select" aria-label="选择 Google Drive 账号"></select>
               <button class="btn btn-ghost btn-xs" type="button" id="btnPickRemoteDir">浏览云端</button>
             </div>
-            <input type="text" id="taskRemotePath" class="route-path-input" placeholder="云端目标目录（留空为根目录，如 NAS-Backup）" />
+            <input type="text" id="taskRemotePath" class="route-path-input" placeholder="留空为根目录，如 NAS-Backup" />
           </div>
         </div>
 

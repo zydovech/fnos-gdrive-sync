@@ -32,10 +32,18 @@
 
   const ICO = {
     folder: `<svg class="ico ico-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>`,
+    folderPlain: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>`,
     cloud: `<svg class="ico" style="color:#16a34a" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`,
+    cloudPlain: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`,
     arrowRight: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>`,
     arrowLeft: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>`,
     chevronRight: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
+    play: `<svg class="ico ico-xs" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4.75a.75.75 0 0 1 1.14-.64l11.5 7.25a.75.75 0 0 1 0 1.28l-11.5 7.25A.75.75 0 0 1 6 19.25V4.75Z"/></svg>`,
+    stop: `<svg class="ico ico-xs" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.2"/></svg>`,
+    edit: `<svg class="ico ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+    trash: `<svg class="ico ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
+    file: `<svg class="ico ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2Z"/><polyline points="14 2 14 8 20 8"/></svg>`,
+    plus: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
     emptyFolder: `<svg class="ico-md" style="width:24px;height:24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>`,
     emptyLog: `<svg class="ico-md" style="width:24px;height:24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
   };
@@ -238,7 +246,7 @@
     const wCount = info.watcher?.activeTasks || 0;
     const wBadge = $("watcherCountBadge");
     if (wCount > 0) {
-      wBadge.textContent = `● 实时监控 ${wCount} 个目录`;
+      wBadge.innerHTML = `<span class="dot dot-ok"></span>实时监控 ${wCount}`;
       wBadge.classList.remove("hidden");
     } else {
       wBadge.classList.add("hidden");
@@ -246,31 +254,34 @@
 
     const hasAccount = state.accounts.length > 0;
     $("headerAuthText").textContent = hasAccount ? "账号管理" : "登录 Google";
+    $("headerAuthBtn").classList.toggle("is-linked", hasAccount);
     $("unlinkedAccountNotice").classList.toggle("hidden", hasAccount);
 
     // Render authorized fnOS folders in Settings
     const rootDetails = info.rootDetails || [];
     const rootsBox = $("authorizedRootsList");
     if (rootDetails.length === 0) {
-      rootsBox.innerHTML = `<div class="muted" style="padding:10px 0;">暂未授权飞牛文件夹，点击「+ 从飞牛选择」添加。</div>`;
+      rootsBox.innerHTML = `<div class="list-empty muted">暂未授权飞牛文件夹，点击「从飞牛选择」添加。</div>`;
     } else {
       rootsBox.innerHTML = rootDetails
         .map(
           (r) => `
         <div class="root-item">
-          <div class="root-main">
-            <div class="root-title">
-              ${ICO.folder}
-              <span class="root-name">${esc(r.semanticPath || r.name)}</span>
-              <span class="badge ${r.source === "shared_access" ? "badge-blue" : "badge-gray"}">
-                ${r.source === "shared_access" ? "飞牛授权" : "应用目录"}
-              </span>
+          <div class="root-top">
+            <span class="endpoint-icon local" aria-hidden="true">${ICO.folderPlain}</span>
+            <div class="root-info">
+              <div class="root-name">${esc(r.semanticPath || r.name)}</div>
+              ${r.semanticPath && r.semanticPath !== r.path ? `<div class="root-raw">${esc(r.path)}</div>` : ""}
             </div>
-            ${r.semanticPath && r.semanticPath !== r.path ? `<div class="root-raw">${esc(r.path)}</div>` : ""}
           </div>
-          <div class="row-actions">
-            <button class="btn btn-secondary btn-sm" type="button" data-sync-root="${esc(r.path)}" data-sync-semantic="${esc(r.semanticPath || r.path)}">新建同步</button>
-            ${r.removable ? `<button class="btn btn-danger-ghost btn-sm" type="button" data-del-root="${esc(r.path)}">移除</button>` : ""}
+          <div class="root-foot">
+            <span class="badge ${r.source === "shared_access" ? "badge-blue" : "badge-gray"}">
+              ${r.source === "shared_access" ? "飞牛授权" : "应用目录"}
+            </span>
+            <div class="root-actions">
+              <button class="btn btn-soft btn-xs" type="button" data-sync-root="${esc(r.path)}" data-sync-semantic="${esc(r.semanticPath || r.path)}">新建同步</button>
+              ${r.removable ? `<button class="btn btn-danger-soft btn-xs" type="button" data-del-root="${esc(r.path)}">移除</button>` : ""}
+            </div>
           </div>
         </div>`
         )
@@ -282,7 +293,7 @@
     const card = $("accountStripCard");
     if (state.accounts.length === 0) {
       card.innerHTML = `
-        <div class="connect-hero">
+        <div class="card connect-hero">
           <div class="connect-hero-left">
             <div class="drive-circle">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
@@ -308,38 +319,42 @@
         </div>`;
     } else {
       card.innerHTML = `
-        <div class="card-head" style="margin-bottom:12px;">
+        <div class="section-head">
           <div class="head-left">
             <h2>Google Drive 账号</h2>
-            <span class="badge badge-green">已连接 ${state.accounts.length} 个</span>
+            <span class="badge badge-green">已连接 ${state.accounts.length}</span>
           </div>
-          <button class="btn btn-ghost btn-sm" id="heroAuthBtn" type="button">+ 添加账号</button>
+          <button class="btn btn-secondary btn-sm" id="heroAuthBtn" type="button">
+            ${ICO.plus}<span>添加账号</span>
+          </button>
         </div>
-        <div class="stack-sm">
+        <div class="card card-flush grouped-list">
           ${state.accounts
             .map((a) => {
-              let quotaHtml = `<div class="sub-hint">点击「测试」查看云盘容量</div>`;
+              let quotaHtml = `<div class="sub-hint">点击「测试连接」查看云盘容量</div>`;
               if (a.quota && a.quota.total > 0) {
                 const pct = Math.min(100, (a.quota.used / a.quota.total) * 100).toFixed(1);
                 quotaHtml = `
                   <div class="quota-inline">
                     <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
-                    <span>已用 ${formatBytes(a.quota.used)} / ${formatBytes(a.quota.total)}</span>
+                    <span>${formatBytes(a.quota.used)} / ${formatBytes(a.quota.total)}</span>
                   </div>`;
               }
               return `
               <div class="account-row">
-                <div class="account-row-main">
-                  <div class="account-row-title">
-                    ${ICO.cloud}
-                    <span>${esc(a.displayName)}</span>
-                    ${a.email && a.email !== a.displayName ? `<span class="muted">${esc(a.email)}</span>` : ""}
+                <div class="account-row-top">
+                  <span class="endpoint-icon cloud" aria-hidden="true">${ICO.cloudPlain}</span>
+                  <div class="account-row-main">
+                    <div class="account-row-title">
+                      <span class="account-name">${esc(a.displayName)}</span>
+                      ${a.email && a.email !== a.displayName ? `<span class="muted account-email">${esc(a.email)}</span>` : ""}
+                    </div>
+                    ${quotaHtml}
                   </div>
-                  ${quotaHtml}
                 </div>
-                <div class="row-actions">
-                  <button class="btn btn-ghost btn-sm" data-test-acc="${esc(a.id)}" type="button">测试连接</button>
-                  <button class="btn btn-danger-ghost btn-sm" data-del-acc="${esc(a.id)}" type="button">移除</button>
+                <div class="account-actions">
+                  <button class="btn btn-secondary btn-xs" data-test-acc="${esc(a.id)}" type="button">测试连接</button>
+                  <button class="btn btn-danger-soft btn-xs" data-del-acc="${esc(a.id)}" type="button">移除</button>
                 </div>
               </div>`;
             })
@@ -374,29 +389,37 @@
       list.innerHTML = items
         .map((p) => {
           const pct = Math.min(100, Math.max(0, Number(p.percent || 0))).toFixed(1);
-          const curFile = p.transferring && p.transferring[0] ? `正在传输：${p.transferring[0].name}` : "";
+          const curFile = p.transferring && p.transferring[0] ? p.transferring[0].name : "";
           return `
-          <div class="live-item clickable" data-open-task="${esc(p.taskId)}">
-            <div class="task-row-top" style="margin-bottom:8px;">
-              <div class="task-row-title">
-                <strong>${esc(p.taskName)}</strong>
-                ${statusBadge(p.status)}
-                ${p.dryRun ? '<span class="badge badge-amber">试运行</span>' : ""}
+          <div class="live-item card clickable" data-open-task="${esc(p.taskId)}">
+            <div class="live-head">
+              <div class="live-title-wrap">
+                <div class="live-title-row">
+                  <strong class="live-task-name">${esc(p.taskName)}</strong>
+                  ${p.dryRun ? '<span class="badge badge-amber">试运行</span>' : ""}
+                </div>
+                <div class="live-sub-status">
+                  ${statusBadge(p.status)}
+                  <span class="live-speed tabular">${formatSpeed(p.speed)}</span>
+                </div>
               </div>
-              <div class="row-actions" style="gap:6px;">
-                <button class="detail-cue detail-cue-btn" data-open-task="${esc(p.taskId)}" type="button">查看明细 ${ICO.chevronRight}</button>
-                <button class="btn btn-danger btn-sm" data-stop-task="${esc(p.taskId)}" type="button">停止</button>
-              </div>
+              <button class="btn btn-danger-soft btn-sm live-stop-btn" data-stop-task="${esc(p.taskId)}" type="button">
+                ${ICO.stop}<span>停止</span>
+              </button>
             </div>
-            <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
-            <div class="live-meta">
-              <span>${pct}%</span>
+            <div class="live-progress-row">
+              <div class="progress-track progress-track-live"><div class="progress-fill is-active" style="width:${pct}%"></div></div>
+              <span class="live-pct tabular">${pct}%</span>
+            </div>
+            <div class="live-metrics tabular">
               <span>${formatBytes(p.bytes)} / ${formatBytes(p.totalBytes)}</span>
-              <span>${formatSpeed(p.speed)}</span>
               <span>文件 ${p.transfers}/${p.totalTransfers}</span>
               ${p.eta != null && p.eta >= 0 ? `<span>剩余 ${formatDuration(p.eta)}</span>` : ""}
             </div>
-            ${curFile ? `<div class="sub-hint ellipsis" style="margin-top:4px;">${esc(curFile)}</div>` : ""}
+            ${curFile ? `<div class="live-file-strip">${ICO.file}<span class="ellipsis mono">${esc(curFile)}</span></div>` : ""}
+            <div class="live-foot">
+              <button class="detail-cue detail-cue-btn" data-open-task="${esc(p.taskId)}" type="button">查看明细 ${ICO.chevronRight}</button>
+            </div>
           </div>`;
         })
         .join("");
@@ -429,11 +452,11 @@
 
     if (state.tasks.length === 0) {
       list.innerHTML = `
-        <div class="empty-box">
+        <div class="card empty-box">
           <div class="empty-illus">${ICO.emptyFolder}</div>
           <div class="empty-title">暂无同步任务</div>
           <p class="muted">选择飞牛中的文件夹，一键备份或同步到 Google Drive</p>
-          <button class="btn btn-primary" id="btnEmptyNewTask" type="button">+ 新建同步任务</button>
+          <button class="btn btn-primary" id="btnEmptyNewTask" type="button">${ICO.plus}<span>新建同步任务</span></button>
         </div>`;
       return;
     }
@@ -442,54 +465,85 @@
       .map((t) => {
         const running = t.running || state.activeProgress.has(t.id);
         const arrow = t.direction === "download" ? ICO.arrowLeft : ICO.arrowRight;
-        const modeTag = t.mode === "sync" ? '<span class="badge badge-amber">完全镜像</span>' : '<span class="badge badge-blue">增量备份</span>';
         const schedTag =
           t.scheduleType === "cron"
-            ? `<span class="badge badge-gray">Cron ${esc(t.cronExpr)}</span>`
+            ? `<span class="meta-tag is-mono">Cron ${esc(t.cronExpr)}</span>`
             : t.scheduleType === "interval"
-            ? `<span class="badge badge-gray">每 ${t.intervalMinutes >= 60 && t.intervalMinutes % 60 === 0 ? `${t.intervalMinutes / 60} 小时` : `${t.intervalMinutes} 分钟`}</span>`
+            ? `<span class="meta-tag">每 ${t.intervalMinutes >= 60 && t.intervalMinutes % 60 === 0 ? `${t.intervalMinutes / 60} 小时` : `${t.intervalMinutes} 分钟`}</span>`
             : "";
         const remoteDisplay = `${t.accountName}${t.remotePath ? ` / ${t.remotePath}` : " / 根目录"}`;
+        const stateBadge = running
+          ? `<span class="badge badge-blue"><span class="dot dot-blue dot-pulse"></span>同步中</span>`
+          : !t.enabled
+          ? `<span class="badge badge-gray">已暂停</span>`
+          : "";
 
         return `
-        <div class="task-row clickable" data-open-task="${esc(t.id)}">
-          <div class="task-row-top">
-            <div class="task-row-title">
-              <span class="task-name">${esc(t.name)}</span>
-              ${running ? '<span class="badge badge-blue">同步中</span>' : ""}
-              ${modeTag}
-              ${!t.enabled ? '<span class="badge badge-gray">已暂停</span>' : ""}
-              ${t.watchEnabled && t.enabled ? '<span class="badge badge-green">实时</span>' : ""}
-              ${schedTag}
+        <div class="task-row card clickable" data-open-task="${esc(t.id)}">
+          <div class="task-card-head">
+            <div class="task-head-main">
+              <div class="task-name-row">
+                <span class="task-name">${esc(t.name)}</span>
+                ${stateBadge}
+              </div>
+              <div class="task-tags">
+                <span class="meta-tag ${t.mode === "sync" ? "is-amber" : "is-blue"}">${t.mode === "sync" ? "完全镜像" : "增量备份"}</span>
+                ${t.watchEnabled && t.enabled ? '<span class="meta-tag is-green"><span class="dot dot-ok"></span>实时监控</span>' : ""}
+                ${schedTag}
+              </div>
             </div>
-            <div class="row-actions task-actions" style="gap:4px;">
-              ${
-                running
-                  ? `<button class="btn btn-danger btn-sm" data-stop-task="${esc(t.id)}" type="button">停止</button>`
-                  : `<button class="btn btn-primary btn-sm" data-run-task="${esc(t.id)}" type="button">立即同步</button>
-                     <button class="btn btn-ghost btn-sm" data-dry-task="${esc(t.id)}" type="button" title="模拟运行不修改文件">试运行</button>`
-              }
-              <button class="btn btn-ghost btn-sm" data-edit-task="${esc(t.id)}" type="button">编辑</button>
-              <button class="btn btn-danger-ghost btn-sm" data-del-task="${esc(t.id)}" type="button">删除</button>
-            </div>
+            <button class="task-chevron-btn" data-open-task="${esc(t.id)}" type="button" aria-label="查看任务明细">${ICO.chevronRight}</button>
           </div>
 
           <div class="task-route-pill">
-            <span class="route-node" title="${esc(t.localPath)}">${ICO.folder}<span>${esc(t.localSemanticPath || t.localPath)}</span></span>
+            <div class="route-node" title="${esc(t.localPath)}">
+              <span class="route-dot local" aria-hidden="true">${ICO.folderPlain}</span>
+              <span class="route-path">${esc(t.localSemanticPath || t.localPath)}</span>
+            </div>
             <span class="route-arrow" title="${t.direction === "download" ? "从云端下载到飞牛" : "从飞牛上传到云端"}">${arrow}</span>
-            <span class="route-node">${ICO.cloud}<span>${esc(remoteDisplay)}</span></span>
+            <div class="route-node">
+              <span class="route-dot cloud" aria-hidden="true">${ICO.cloudPlain}</span>
+              <span class="route-path">${esc(remoteDisplay)}</span>
+            </div>
           </div>
 
-          <div class="task-foot tabular">
-            <div class="task-foot-meta">
+          <div class="task-meta-grid tabular">
+            ${
+              t.lastRunAt
+                ? `<div class="task-meta-line">
+                     <span class="task-meta-k">上次</span>
+                     <span class="task-meta-v">${statusBadge(t.lastStatus)} <span>${esc(formatTime(t.lastRunAt))}</span></span>
+                   </div>
+                   ${t.lastSummary || t.lastError ? `<div class="task-meta-summary ${t.lastStatus === "failed" ? "is-err" : ""}">${esc(t.lastSummary || t.lastError)}</div>` : ""}`
+                : `<div class="task-meta-line"><span class="task-meta-k">上次</span><span class="task-meta-v muted">尚未运行</span></div>`
+            }
+            ${
+              t.nextRunAt
+                ? `<div class="task-meta-line">
+                     <span class="task-meta-k">下次</span>
+                     <span class="task-meta-v">${esc(formatTime(t.nextRunAt))}</span>
+                   </div>`
+                : ""
+            }
+          </div>
+
+          <div class="task-card-foot">
+            <div class="task-actions-primary">
               ${
-                t.lastRunAt
-                  ? `<span>上次：${esc(formatTime(t.lastRunAt))} ${statusBadge(t.lastStatus)} ${esc(t.lastSummary || t.lastError || "")}</span>`
-                  : `<span>尚未运行</span>`
+                running
+                  ? `<button class="btn btn-danger btn-sm" data-stop-task="${esc(t.id)}" type="button">${ICO.stop}<span>停止</span></button>`
+                  : `<button class="btn btn-primary btn-sm" data-run-task="${esc(t.id)}" type="button">${ICO.play}<span>立即同步</span></button>`
               }
-              ${t.nextRunAt ? `<span>下次计划：${esc(formatTime(t.nextRunAt))}</span>` : ""}
             </div>
-            <button class="detail-cue detail-cue-btn" data-open-task="${esc(t.id)}" type="button">查看明细 ${ICO.chevronRight}</button>
+            <div class="task-actions-secondary">
+              ${
+                !running
+                  ? `<button class="btn btn-secondary btn-sm" data-dry-task="${esc(t.id)}" type="button" title="模拟运行不修改文件">试运行</button>`
+                  : ""
+              }
+              <button class="btn btn-secondary btn-sm" data-edit-task="${esc(t.id)}" type="button">${ICO.edit}<span>编辑</span></button>
+              <button class="btn btn-danger-soft btn-sm btn-icon-label" data-del-task="${esc(t.id)}" type="button" aria-label="删除任务">${ICO.trash}<span class="hide-xs">删除</span></button>
+            </div>
           </div>
         </div>`;
       })
@@ -568,25 +622,25 @@
         <div class="row-actions detail-actions">
           ${
             running
-              ? `<button class="btn btn-danger btn-sm" data-stop-task="${esc(task.id)}" type="button">停止同步</button>`
-              : `<button class="btn btn-primary btn-sm" data-run-task="${esc(task.id)}" type="button">立即同步</button>
+              ? `<button class="btn btn-danger btn-sm" data-stop-task="${esc(task.id)}" type="button">${ICO.stop}<span>停止同步</span></button>`
+              : `<button class="btn btn-primary btn-sm" data-run-task="${esc(task.id)}" type="button">${ICO.play}<span>立即同步</span></button>
                  <button class="btn btn-secondary btn-sm" data-dry-task="${esc(task.id)}" type="button" title="模拟运行不修改文件">试运行</button>`
           }
-          <button class="btn btn-secondary btn-sm" data-edit-task="${esc(task.id)}" type="button">编辑</button>
-          <button class="btn btn-danger-ghost btn-sm" data-del-task="${esc(task.id)}" type="button">删除</button>
+          <button class="btn btn-secondary btn-sm" data-edit-task="${esc(task.id)}" type="button">${ICO.edit}<span>编辑</span></button>
+          <button class="btn btn-danger-soft btn-sm btn-icon-label" data-del-task="${esc(task.id)}" type="button" aria-label="删除任务">${ICO.trash}<span class="hide-xs">删除</span></button>
         </div>
       </div>
 
       <div class="task-route-pill detail-route-pill">
-        <span class="route-node" title="${esc(task.localPath)}">
-          ${ICO.folder}
-          <span>${esc(localLabel)}</span>
-        </span>
+        <div class="route-node" title="${esc(task.localPath)}">
+          <span class="route-dot local" aria-hidden="true">${ICO.folderPlain}</span>
+          <span class="route-path">${esc(localLabel)}</span>
+        </div>
         <span class="route-arrow" title="${task.direction === "download" ? "从云端下载到飞牛" : "从飞牛上传到云端"}">${arrow}</span>
-        <span class="route-node">
-          ${ICO.cloud}
-          <span>${esc(remoteDisplay)}</span>
-        </span>
+        <div class="route-node">
+          <span class="route-dot cloud" aria-hidden="true">${ICO.cloudPlain}</span>
+          <span class="route-path">${esc(remoteDisplay)}</span>
+        </div>
       </div>
       ${
         task.localSemanticPath && task.localSemanticPath !== task.localPath
@@ -800,19 +854,21 @@
                 return `
                 <div class="run-row">
                   <div class="run-row-left">
-                    <span class="dot ${dotCls}"></span>
-                    <div>
+                    <span class="dot ${dotCls} run-dot"></span>
+                    <div class="run-row-body">
                       <div class="run-row-title">
                         ${statusBadge(r.status)}
                         <span class="badge badge-gray">${esc(triggerLabel(r.trigger))}</span>
-                        <span class="muted tabular" style="font-weight:400;">${esc(formatTime(r.startedAt))}</span>
+                        <span class="muted tabular run-time">${esc(formatTime(r.startedAt))}</span>
                       </div>
                       <div class="run-row-meta">${esc(r.message || "无附加说明")}</div>
                     </div>
                   </div>
                   <div class="run-row-right">
-                    <span>${formatBytes(r.bytesTransferred)} · ${r.filesTransferred} 文件</span>
-                    <span class="muted">${formatDuration(r.durationSec)}</span>
+                    <div class="run-stats tabular">
+                      <span>${formatBytes(r.bytesTransferred)} · ${r.filesTransferred} 文件</span>
+                      <span class="muted">${formatDuration(r.durationSec)}</span>
+                    </div>
                     <button class="btn btn-secondary btn-xs" data-view-log="${esc(r.id)}" data-log-name="${esc(r.taskName)}" type="button">查看日志</button>
                   </div>
                 </div>`;
@@ -821,12 +877,12 @@
           </div>`;
 
     card.innerHTML = `
-      <div class="card-head" style="margin-bottom:10px;">
+      <div class="card-head" style="margin-bottom:8px;">
         <div>
           <h2>执行明细与历史记录</h2>
           <p class="sub-hint tabular">${esc(summaryText)}</p>
         </div>
-        <button class="btn btn-ghost btn-sm" data-refresh-task-runs="${esc(task.id)}" type="button">刷新</button>
+        <button class="btn btn-secondary btn-sm" data-refresh-task-runs="${esc(task.id)}" type="button">刷新</button>
       </div>
       ${bodyHtml}
     `;
@@ -858,10 +914,10 @@
             return `
             <div class="run-row">
               <div class="run-row-left">
-                <span class="dot ${dotCls}"></span>
-                <div>
+                <span class="dot ${dotCls} run-dot"></span>
+                <div class="run-row-body">
                   <div class="run-row-title">
-                    <span>${esc(r.taskName)}</span>
+                    <span class="run-task-name">${esc(r.taskName)}</span>
                     ${statusBadge(r.status)}
                     <span class="badge badge-gray">${esc(triggerLabel(r.trigger))}</span>
                   </div>
@@ -869,8 +925,10 @@
                 </div>
               </div>
               <div class="run-row-right">
-                <span>${formatBytes(r.bytesTransferred)} · ${r.filesTransferred} 文件</span>
-                <span class="muted">${formatDuration(r.durationSec)}</span>
+                <div class="run-stats tabular">
+                  <span>${formatBytes(r.bytesTransferred)} · ${r.filesTransferred} 文件</span>
+                  <span class="muted">${formatDuration(r.durationSec)}</span>
+                </div>
                 <button class="btn btn-secondary btn-xs" data-view-log="${esc(r.id)}" data-log-name="${esc(r.taskName)}" type="button">查看日志</button>
               </div>
             </div>`;
@@ -2143,6 +2201,9 @@
         } catch (err) {
           $("logModalPre").textContent = `读取失败：${err.message}`;
         }
+        return;
+      }
+      if (ev.target.closest(".task-card-foot, .detail-actions, .live-stop-btn")) {
         return;
       }
       const openCard = ev.target.closest("[data-open-task]");
