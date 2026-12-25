@@ -509,6 +509,23 @@ async fn fetch_user_email(client: &reqwest::Client, access_token: &str) -> Strin
         .unwrap_or_default()
 }
 
+pub async fn fetch_user_email_from_token(proxy_cfg: &ProxyConfig, token_json: &str) -> String {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(token_json) else {
+        return String::new();
+    };
+    let Some(access_token) = val
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    else {
+        return String::new();
+    };
+    let Ok(client) = build_http_client(proxy_cfg, 12) else {
+        return String::new();
+    };
+    fetch_user_email(&client, access_token).await
+}
+
 pub fn validate_rclone_token_json(raw: &str) -> Result<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {

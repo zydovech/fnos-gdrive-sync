@@ -18,6 +18,11 @@
     },
     currentLogText: "",
     currentLogFilename: "sync.log",
+    quickAuth: {
+      sessionId: "",
+      pollTimer: null,
+      submitting: false,
+    },
   };
 
   const $ = (id) => document.getElementById(id);
@@ -610,16 +615,147 @@
   }
 
   // --- Google Drive OAuth Modal ---
+  function stopQuickAuthPolling() {
+    if (state.quickAuth.pollTimer) {
+      clearInterval(state.quickAuth.pollTimer);
+      state.quickAuth.pollTimer = null;
+    }
+  }
+
+  function resetQuickAuthUI() {
+    stopQuickAuthPolling();
+    state.quickAuth.sessionId = "";
+    state.quickAuth.submitting = false;
+    $("quickOAuthStep2").classList.add("hidden");
+    $("quickCallbackInput").value = "";
+    $("quickAuthStatusText").textContent = "等待授权...";
+    $("btnQuickGoogleLogin").disabled = false;
+    $("btnQuickGoogleLoginLabel").textContent = "使用 Google 账号授权登录";
+    $("btnQuickComplete").disabled = false;
+    $("btnQuickComplete").textContent = "完成登录";
+    const adv = $("authAdvancedFold");
+    if (adv) adv.open = false;
+  }
+
+  async function startQuickGoogleLogin() {
+    stopQuickAuthPolling();
+    const btn = $("btnQuickGoogleLogin");
+    const label = $("btnQuickGoogleLoginLabel");
+    btn.disabled = true;
+    label.textContent = "正在连接 Google 授权...";
+
+    // Open blank popup synchronously on user gesture to avoid popup blockers.
+    const popup = window.open(
+      "about:blank",
+      "fngdrivesync_google_quick_oauth",
+      "width=540,height=680,menubar=no,toolbar=no,status=no"
+    );
+
+    try {
+      const res = await api("oauth/quick/start", {
+        method: "POST",
+        body: JSON.stringify({ displayName: "" }),
+      });
+
+      state.quickAuth.sessionId = res.sessionId;
+      $("quickAuthOpenLink").href = res.authUrl;
+      $("quickCallbackInput").value = "";
+      $("quickAuthStatusText").textContent = "等待 Google 授权完成...";
+      $("quickOAuthStep2").classList.remove("hidden");
+      label.textContent = "重新打开 Google 授权页";
+
+      if (popup && !popup.closed) {
+        popup.location.href = res.authUrl;
+      } else {
+        window.open(res.authUrl, "_blank", "noopener");
+      }
+
+      setTimeout(() => $("quickCallbackInput")?.focus(), 120);
+
+      // Poll status so direct localhost usage completes automatically without even pasting.
+      const sid = res.sessionId;
+      state.quickAuth.pollTimer = setInterval(async () => {
+        if ($("authModal").classList.contains("hidden") || state.quickAuth.sessionId !== sid) {
+          stopQuickAuthPolling();
+          return;
+        }
+        try {
+          const st = await api(`oauth/quick/status/${encodeURIComponent(sid)}`);
+          if (st.status === "completed") {
+            stopQuickAuthPolling();
+            $("authModal").classList.add("hidden");
+            await loadAll();
+            toast(`Google Drive 授权成功（${st.account?.displayName || "已连接"}）`, "ok");
+          } else if (st.status === "failed") {
+            stopQuickAuthPolling();
+            $("quickAuthStatusText").textContent = st.error || "授权失败，请重试";
+          } else if (st.status === "expired") {
+            stopQuickAuthPolling();
+            $("quickAuthStatusText").textContent = "会话已过期，请重新点击上方按钮";
+          }
+        } catch (_) {}
+      }, 1500);
+    } catch (err) {
+      if (popup && !popup.closed) popup.close();
+      label.textContent = "使用 Google 账号授权登录";
+      toast(err.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function completeQuickGoogleLogin() {
+    if (state.quickAuth.submitting) return;
+    const raw = $("quickCallbackInput").value.trim();
+    if (!raw) {
+      toast("请先粘贴浏览器跳转后的地址栏链接", "err");
+      return;
+    }
+    if (!state.quickAuth.sessionId) {
+      toast("请先点击上方「使用 Google 账号授权登录」", "err");
+      return;
+    }
+
+    state.quickAuth.submitting = true;
+    const btn = $("btnQuickComplete");
+    btn.disabled = true;
+    btn.textContent = "验证中...";
+    $("quickAuthStatusText").textContent = "正在向 Google 换取登录令牌...";
+
+    try {
+      const res = await api("oauth/quick/complete", {
+        method: "POST",
+        body: JSON.stringify({
+          sessionId: state.quickAuth.sessionId,
+          callbackInput: raw,
+        }),
+      });
+      stopQuickAuthPolling();
+      $("authModal").classList.add("hidden");
+      resetQuickAuthUI();
+      await loadAll();
+      toast(`Google Drive 授权登录成功（${res.account?.displayName || "已连接"}）`, "ok");
+    } catch (err) {
+      $("quickAuthStatusText").textContent = err.message;
+      toast(err.message, "err");
+    } finally {
+      state.quickAuth.submitting = false;
+      btn.disabled = false;
+      btn.textContent = "完成登录";
+    }
+  }
+
   function updateAuthModeUI() {
     const isAuto = $("oauthModeAuto").checked;
     $("oauthAutoBox").classList.toggle("hidden", !isAuto);
     $("oauthManualPasteBox").classList.toggle("hidden", isAuto);
     $("btnGoogleSignInLabel").textContent = isAuto
-      ? "使用 Google 账号授权登录"
+      ? "使用自有 OAuth 授权登录"
       : "打开 Google 授权页（获取回调链接）";
   }
 
   function openAuthModal() {
+    resetQuickAuthUI();
     const callbackURI = computeAutoCallbackURI();
     $("oauthAutoRedirectUri").value = callbackURI;
     // Automatically choose LAN manual flow if accessed via private IPv4 (Google forbids IP redirect_uri).
@@ -1216,7 +1352,11 @@
       b.addEventListener("click", () => switchTab(b.dataset.tab))
     );
     document.querySelectorAll("[data-close-modal]").forEach((b) =>
-      b.addEventListener("click", () => $(b.dataset.closeModal).classList.add("hidden"))
+      b.addEventListener("click", () => {
+        const modalId = b.dataset.closeModal;
+        $(modalId).classList.add("hidden");
+        if (modalId === "authModal") stopQuickAuthPolling();
+      })
     );
     document.querySelectorAll("#authModalTabs .seg-tab").forEach((b) =>
       b.addEventListener("click", () => {
@@ -1228,6 +1368,22 @@
     );
 
     $("headerAuthBtn").addEventListener("click", openAuthModal);
+    $("btnQuickGoogleLogin").addEventListener("click", startQuickGoogleLogin);
+    $("btnQuickComplete").addEventListener("click", completeQuickGoogleLogin);
+    $("quickCallbackInput").addEventListener("paste", () => {
+      setTimeout(() => {
+        const val = $("quickCallbackInput").value.trim();
+        if (val.includes("code=") && state.quickAuth.sessionId) {
+          completeQuickGoogleLogin();
+        }
+      }, 60);
+    });
+    $("quickCallbackInput").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        completeQuickGoogleLogin();
+      }
+    });
     $("oauthModeAuto").addEventListener("change", updateAuthModeUI);
     $("oauthModeManual").addEventListener("change", updateAuthModeUI);
     $("btnCopyRedirectUri").addEventListener("click", async () => {

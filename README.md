@@ -8,10 +8,9 @@
 - **飞牛统一网关深度集成**：采用 fnOS 官方推荐的统一网关（`/app/fngdrivesync` + Unix Socket `app.sock`），自动复用飞牛管理员登录态，**原生支持局域网、DDNS 及 FN Connect 远程访问**，无需额外放行端口。
 - **最小权限与目录授权安全**：以专用非 root 包用户 `fngdrivesync` 运行；所有本地目录操作均严格校验飞牛授权目录边界与符号链接防逃逸。
 - **内置 HTTP / HTTPS / SOCKS5 代理**：统一作用于 Google OAuth 令牌换取、云盘容量查询、云端目录浏览与全部 rclone 同步进程，内置一键连通性延迟检测。
-- **三种 Google Drive 授权方式（免 SSH）**：
-  1. **自有 Google OAuth 应用授权（推荐）**：填入 Client ID / Secret → 浏览器打开授权页 → 复制回调 URL 粘贴完成换取 `refresh_token`。
-  2. **rclone Token 导入**：在任意可访问 Google 的电脑运行 `rclone authorize "drive"`，粘贴 JSON Token 一键导入。
-  3. **Service Account 密钥导入**：支持 Google Workspace 团队共享云端硬盘 / 指定 Root Folder ID。
+- **极简免配置 Google Drive 授权登录（免 SSH、免申请 Client ID）**：
+  1. **一键快捷授权（默认推荐）**：内置 `rclone` 官方认证 OAuth，打开直接点「使用 Google 账号授权登录」即可跳转 Google 同意授权，粘贴回调链接自动完成登录（也兼容本机直连免粘贴）。
+  2. **高级方式（折叠可选）**：自有 Google Cloud OAuth 弹窗自动回调、`rclone authorize "drive"` Token 导入、Service Account 团队共享盘密钥导入。
 - **丰富的同步策略**：
   - 单向增量备份（`copy`：仅新增/更新，不删目标）与完全镜像（`sync`：支持云端回收站保护及 `--backup-dir` 归档）
   - 双向支持方向配置：`飞牛 → Google Drive` 或 `Google Drive → 飞牛`

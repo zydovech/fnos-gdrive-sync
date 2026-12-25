@@ -28,6 +28,7 @@ use crate::models::{
     APP_DISPLAY_NAME, APP_NAME, APP_VERSION, BUILTIN_EXCLUDE_PRESETS, GlobalSettings,
     OAUTH_REDIRECT_URI, ProxyConfig, RemoteAccount, RemoteAccountView, SyncTask,
 };
+use crate::quick_oauth::QuickOAuthManager;
 use crate::rclone::{
     RcloneClient, build_oauth_url, build_oauth_url_with_redirect, exchange_oauth_code,
     exchange_oauth_code_with_redirect, test_proxy, validate_rclone_token_json,
@@ -62,6 +63,7 @@ pub struct AppState {
     pub scheduler: Arc<Scheduler>,
     pub watcher: Arc<FileWatcher>,
     pub updater: Arc<Updater>,
+    pub quick_oauth: Arc<QuickOAuthManager>,
     pub oauth_sessions: Mutex<HashMap<String, PendingOAuthSession>>,
     pub gateway_prefix: String,
     pub rclone_version: String,
@@ -86,6 +88,9 @@ pub fn build_router(state: Arc<AppState>, require_gateway_admin: bool) -> Router
         .route("/api/update/apply", post(api_update_apply))
         .route("/api/update/download-fpk", get(api_update_download_fpk))
         .route("/api/accounts", get(api_list_accounts))
+        .route("/api/oauth/quick/start", post(api_oauth_quick_start))
+        .route("/api/oauth/quick/complete", post(api_oauth_quick_complete))
+        .route("/api/oauth/quick/status/{id}", get(api_oauth_quick_status))
         .route("/api/oauth/start", post(api_oauth_start))
         .route("/api/oauth/callback", get(api_oauth_callback))
         .route("/api/accounts/oauth/url", post(api_oauth_url))
@@ -537,6 +542,57 @@ async fn api_list_accounts(State(state): State<Arc<AppState>>) -> impl IntoRespo
         .map(|a| a.to_view())
         .collect();
     Json(json!({ "accounts": views }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QuickOAuthStartReq {
+    #[serde(default)]
+    display_name: String,
+}
+
+async fn api_oauth_quick_start(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<QuickOAuthStartReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let started = state
+        .quick_oauth
+        .start_session(req.display_name)
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({
+        "sessionId": started.session_id,
+        "authUrl": started.auth_url
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QuickOAuthCompleteReq {
+    session_id: String,
+    callback_input: String,
+}
+
+async fn api_oauth_quick_complete(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<QuickOAuthCompleteReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let account = state
+        .quick_oauth
+        .complete_session(&req.session_id, &req.callback_input)
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(json!({
+        "ok": true,
+        "account": account
+    })))
+}
+
+async fn api_oauth_quick_status(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    Json(state.quick_oauth.session_status(&id).await)
 }
 
 #[derive(Deserialize)]

@@ -1,5 +1,6 @@
 mod fnos_api;
 mod models;
+mod quick_oauth;
 mod rclone;
 mod scheduler;
 mod server;
@@ -21,6 +22,7 @@ use tracing::{error, info, warn};
 
 use crate::fnos_api::FnosOpenApiClient;
 use crate::models::{APP_NAME, APP_VERSION, GATEWAY_PREFIX, RuntimeOptions};
+use crate::quick_oauth::QuickOAuthManager;
 use crate::rclone::RcloneClient;
 use crate::scheduler::Scheduler;
 use crate::server::{AppState, build_router};
@@ -152,6 +154,12 @@ async fn run_service(cli: Cli) -> Result<Option<PathBuf>> {
         Arc::clone(&syncer),
         Arc::clone(&restart_notify),
     );
+    let quick_oauth = QuickOAuthManager::new(
+        opts.rclone_bin.clone(),
+        Arc::clone(&store),
+        rclone.clone(),
+        Arc::clone(&syncer),
+    );
 
     info!(
         version = APP_VERSION,
@@ -175,6 +183,7 @@ async fn run_service(cli: Cli) -> Result<Option<PathBuf>> {
         scheduler: Arc::clone(&scheduler),
         watcher: Arc::clone(&watcher),
         updater: Arc::clone(&updater),
+        quick_oauth: Arc::clone(&quick_oauth),
         oauth_sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
         gateway_prefix: opts.gateway_prefix.clone(),
         rclone_version,
@@ -241,6 +250,7 @@ async fn run_service(cli: Cli) -> Result<Option<PathBuf>> {
     };
 
     updater.stop();
+    quick_oauth.cancel_active().await;
     scheduler.stop();
     watcher.stop();
     syncer.stop_all_syncs();

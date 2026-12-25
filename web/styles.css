@@ -733,6 +733,61 @@ input:focus, select:focus, textarea:focus {
   color: var(--text);
 }
 
+.quick-auth-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 14px 8px 6px;
+}
+.quick-auth-emblem {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--primary-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.quick-auth-title {
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.quick-auth-sub {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 5px 0 18px;
+}
+.quick-auth-btn {
+  height: 44px;
+  font-size: 14.5px;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+.quick-step2 {
+  margin-top: 14px;
+  padding: 13px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--primary-soft);
+  border: 1px solid #bfdbfe;
+}
+.quick-step2-tip {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #1e3a8a;
+}
+.quick-step2-meta {
+  margin-top: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
 @media (max-width: 680px) {
   .header-inner { padding: 0 12px; gap: 8px; }
   .brand-name, .status-label { display: none; }
