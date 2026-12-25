@@ -1,9 +1,14 @@
 (() => {
   const state = {
-    tab: "sync",
+    tab: "overview",
     selectedTaskId: null,
     taskDetailRuns: [],
     taskDetailRunsLoading: false,
+    dashActivityFilter: "all",
+    dashAccountIdx: 0,
+    speedHistory: [],
+    peakUp: 0,
+    peakDown: 0,
     systemInfo: null,
     settings: null,
     updateStatus: null,
@@ -28,6 +33,13 @@
     },
   };
 
+  const TAB_TITLES = {
+    overview: "概览",
+    sync: "同步任务",
+    logs: "同步日志",
+    settings: "设置",
+  };
+
   const $ = (id) => document.getElementById(id);
 
   const ICO = {
@@ -42,6 +54,7 @@
     stop: `<svg class="ico ico-xs" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.2"/></svg>`,
     edit: `<svg class="ico ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
     trash: `<svg class="ico ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
+    refresh: `<svg class="ico ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`,
     file: `<svg class="ico ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2Z"/><polyline points="14 2 14 8 20 8"/></svg>`,
     plus: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
     emptyFolder: `<svg class="ico-md" style="width:24px;height:24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>`,
@@ -98,6 +111,22 @@
     return !bps || bps <= 0 ? "0 B/s" : `${formatBytes(bps)}/s`;
   }
 
+  function splitSpeed(bps) {
+    const b = Number(bps || 0);
+    if (!Number.isFinite(b) || b <= 0) return { val: "0", unit: "B/s" };
+    const units = ["B/s", "KB/s", "MB/s", "GB/s"];
+    let val = b;
+    let i = 0;
+    while (val >= 1024 && i < units.length - 1) {
+      val /= 1024;
+      i++;
+    }
+    return {
+      val: i === 0 ? String(Math.round(val)) : val >= 100 ? String(Math.round(val)) : val.toFixed(1),
+      unit: units[i],
+    };
+  }
+
   function formatDuration(sec) {
     const s = Math.max(0, Math.round(Number(sec || 0)));
     if (s < 60) return `${s}秒`;
@@ -138,6 +167,48 @@
     return `${window.location.origin}${base}api/oauth/callback`;
   }
 
+  // --- Theme & Sidebar Shell Controls ---
+  function initShellPrefs() {
+    try {
+      const savedTheme = localStorage.getItem("fngdrivesync_theme");
+      if (savedTheme === "dark") {
+        document.documentElement.dataset.theme = "dark";
+      }
+      if (localStorage.getItem("fngdrivesync_sidebar_collapsed") === "1") {
+        $("appShell")?.classList.add("sidebar-collapsed");
+      }
+    } catch (_) {}
+  }
+
+  function toggleTheme() {
+    const isDark = document.documentElement.dataset.theme === "dark";
+    const next = isDark ? "light" : "dark";
+    if (next === "dark") document.documentElement.dataset.theme = "dark";
+    else delete document.documentElement.dataset.theme;
+    try {
+      localStorage.setItem("fngdrivesync_theme", next);
+    } catch (_) {}
+  }
+
+  function toggleSidebar() {
+    const shell = $("appShell");
+    if (!shell) return;
+    const collapsed = shell.classList.toggle("sidebar-collapsed");
+    try {
+      localStorage.setItem("fngdrivesync_sidebar_collapsed", collapsed ? "1" : "0");
+    } catch (_) {}
+  }
+
+  function updatePageTitle() {
+    const el = $("pageTitle");
+    if (!el) return;
+    if (state.tab === "sync" && state.selectedTaskId) {
+      el.textContent = "任务明细";
+    } else {
+      el.textContent = TAB_TITLES[state.tab] || "概览";
+    }
+  }
+
   // --- Navigation ---
   function switchTab(tab, { keepDetail = false } = {}) {
     state.tab = tab;
@@ -151,6 +222,9 @@
     document.querySelectorAll(".panel").forEach((p) => {
       p.classList.toggle("active", p.id === `tab-${tab}`);
     });
+    updatePageTitle();
+    const scroller = document.querySelector(".main-scroll");
+    if (scroller) scroller.scrollTop = 0;
     if (tab === "logs") loadRuns();
   }
 
@@ -158,6 +232,31 @@
     const hasDetail = !!state.selectedTaskId;
     $("taskListView").classList.toggle("hidden", hasDetail);
     $("taskDetailView").classList.toggle("hidden", !hasDetail);
+    updatePageTitle();
+  }
+
+  // --- Speed Sample Buffer for Overview Sparkline ---
+  function computeActiveSpeeds() {
+    let up = 0;
+    let down = 0;
+    const taskMap = new Map(state.tasks.map((t) => [t.id, t]));
+    state.activeProgress.forEach((p) => {
+      const spd = Math.max(0, Number(p.speed || 0));
+      const t = taskMap.get(p.taskId);
+      if (t && t.direction === "download") down += spd;
+      else up += spd;
+    });
+    return { up, down };
+  }
+
+  function recordSpeedSample() {
+    const { up, down } = computeActiveSpeeds();
+    state.peakUp = Math.max(state.peakUp, up);
+    state.peakDown = Math.max(state.peakDown, down);
+    state.speedHistory.push({ up, down });
+    if (state.speedHistory.length > 24) {
+      state.speedHistory.shift();
+    }
   }
 
   // --- Data Loading ---
@@ -179,6 +278,16 @@
       state.runs = runRes.runs || [];
       state.activeProgress.clear();
       (progRes.active || []).forEach((p) => state.activeProgress.set(p.taskId, p));
+      if (state.speedHistory.length === 0) {
+        const { up, down } = computeActiveSpeeds();
+        if (up > 0 || down > 0) {
+          state.peakUp = Math.max(state.peakUp, up);
+          state.peakDown = Math.max(state.peakDown, down);
+          for (let i = 0; i < 6; i++) {
+            state.speedHistory.push({ up, down });
+          }
+        }
+      }
 
       renderAll();
     } catch (err) {
@@ -208,6 +317,7 @@
 
   function renderAll() {
     renderHeaderAndSystem();
+    renderOverview();
     renderAccountStrip();
     renderLiveProgress();
     renderTasks();
@@ -233,11 +343,15 @@
     const info = state.systemInfo;
     if (!info) return;
 
+    const rcloneVerClean = String(info.rcloneVersion || "v1.76.1").replace(/^rclone\s+/i, "");
     $("engineFooterMeta").textContent = `v${info.version} · ${info.rcloneVersion || "rclone"}`;
+    const sbEngine = $("sidebarEngineVer");
+    if (sbEngine) sbEngine.textContent = rcloneVerClean;
 
+    const activeCount = state.activeProgress.size;
     const activeBadge = $("navActiveBadge");
-    if (state.activeProgress.size > 0) {
-      activeBadge.textContent = String(state.activeProgress.size);
+    if (activeCount > 0) {
+      activeBadge.textContent = String(activeCount);
       activeBadge.classList.remove("hidden");
     } else {
       activeBadge.classList.add("hidden");
@@ -257,8 +371,44 @@
     $("headerAuthBtn").classList.toggle("is-linked", hasAccount);
     $("unlinkedAccountNotice").classList.toggle("hidden", hasAccount);
 
-    // Render authorized fnOS folders in Settings
+    // Topbar status pill (FnClash style)
+    const pill = $("topStatusPill");
+    const pillText = $("topStatusText");
+    if (pill && pillText) {
+      const dot = pill.querySelector(".dot");
+      if (activeCount > 0) {
+        pill.className = "status-pill is-syncing";
+        if (dot) dot.className = "dot dot-blue dot-pulse";
+        pillText.textContent = `同步中 · ${activeCount}`;
+      } else if (!hasAccount) {
+        pill.className = "status-pill is-warn";
+        if (dot) dot.className = "dot dot-warn";
+        pillText.textContent = "待绑定";
+      } else {
+        pill.className = "status-pill is-ok";
+        if (dot) dot.className = "dot dot-ok";
+        pillText.textContent = "运行中";
+      }
+    }
+
+    // Desktop Bottom Status Bar
     const rootDetails = info.rootDetails || [];
+    const sbRoots = $("sbRootsCount");
+    if (sbRoots) sbRoots.textContent = `${rootDetails.length} 个`;
+    const sbWatch = $("sbWatchState");
+    if (sbWatch) {
+      sbWatch.textContent = wCount > 0 ? `已启用 (${wCount})` : "未开启";
+      sbWatch.className = wCount > 0 ? "status-val-ok" : "status-val-muted";
+    }
+    const sbBw = $("sbBwLimit");
+    if (sbBw) {
+      const bw = (state.settings?.bwLimit || "").trim();
+      sbBw.textContent = bw || "不限速";
+    }
+    const sbVer = $("sbAppVersion");
+    if (sbVer) sbVer.textContent = `v${info.version}`;
+
+    // Render authorized fnOS folders in Settings
     const rootsBox = $("authorizedRootsList");
     if (rootDetails.length === 0) {
       rootsBox.innerHTML = `<div class="list-empty muted">暂未授权飞牛文件夹，点击「从飞牛选择」添加。</div>`;
@@ -287,6 +437,335 @@
         )
         .join("");
     }
+  }
+
+  // --- Overview Dashboard (Quark Onboarding + FnClash 2x2 Bento) ---
+  function buildDualSparklineSvg(samples) {
+    const W = 320;
+    const H = 76;
+    const padTop = 8;
+    const padBot = 6;
+    const usableH = H - padTop - padBot;
+
+    const pts = samples.length >= 2 ? samples : [
+      { up: 0, down: 0 },
+      ...(samples.length === 1 ? samples : [{ up: 0, down: 0 }]),
+    ];
+    let maxVal = 0;
+    pts.forEach((s) => {
+      if (s.up > maxVal) maxVal = s.up;
+      if (s.down > maxVal) maxVal = s.down;
+    });
+    const scaleMax = maxVal > 0 ? maxVal * 1.18 : 1;
+
+    const toCoords = (key) =>
+      pts.map((s, idx) => {
+        const x = pts.length === 1 ? W : (idx / (pts.length - 1)) * W;
+        const y = H - padBot - (Math.max(0, s[key] || 0) / scaleMax) * usableH;
+        return [x.toFixed(1), y.toFixed(1)];
+      });
+
+    const makePath = (coords) =>
+      coords.map((c, i) => `${i === 0 ? "M" : "L"}${c[0]},${c[1]}`).join(" ");
+    const makeArea = (coords) =>
+      `${makePath(coords)} L${W},${H - padBot} L0,${H - padBot} Z`;
+
+    const upCoords = toCoords("up");
+    const downCoords = toCoords("down");
+
+    return `
+      <svg class="sparkline-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="sparkUpGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#10b981" stop-opacity="0.22"/>
+            <stop offset="100%" stop-color="#10b981" stop-opacity="0.01"/>
+          </linearGradient>
+          <linearGradient id="sparkDownGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.18"/>
+            <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.01"/>
+          </linearGradient>
+        </defs>
+        <line x1="0" y1="${padTop}" x2="${W}" y2="${padTop}" class="spark-grid"/>
+        <line x1="0" y1="${(H / 2).toFixed(1)}" x2="${W}" y2="${(H / 2).toFixed(1)}" class="spark-grid"/>
+        <line x1="0" y1="${H - padBot}" x2="${W}" y2="${H - padBot}" class="spark-grid"/>
+        <path d="${makeArea(upCoords)}" fill="url(#sparkUpGrad)"/>
+        <path d="${makeArea(downCoords)}" fill="url(#sparkDownGrad)"/>
+        <path d="${makePath(upCoords)}" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="${makePath(downCoords)}" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`;
+  }
+
+  function renderOverview() {
+    const unlinkedEl = $("overviewUnlinkedView");
+    const gridEl = $("overviewBentoGrid");
+    if (!unlinkedEl || !gridEl) return;
+
+    if (state.accounts.length === 0) {
+      unlinkedEl.classList.remove("hidden");
+      gridEl.classList.add("hidden");
+      return;
+    }
+
+    unlinkedEl.classList.add("hidden");
+    gridEl.classList.remove("hidden");
+
+    const activeItems = Array.from(state.activeProgress.values());
+    const activeFirst = activeItems[0] || null;
+    const primaryTask =
+      (activeFirst && state.tasks.find((t) => t.id === activeFirst.taskId)) ||
+      state.tasks.find((t) => t.enabled) ||
+      state.tasks[0] ||
+      null;
+
+    // 1. Top-Left Hero Card (FnClash style atmospheric sky-blue banner + quick-speed strip)
+    const curBw = (state.settings?.bwLimit || "").trim();
+    const bwPresets = [
+      { label: "不限速", val: "" },
+      { label: "5M", val: "5M" },
+      { label: "10M", val: "10M" },
+      { label: "20M", val: "20M" },
+    ];
+    const hasCustomBw = curBw && !bwPresets.some((p) => p.val.toLowerCase() === curBw.toLowerCase());
+
+    let heroKicker = `云端同步就绪 · ${state.tasks.length} 个任务`;
+    let heroTitle = "创建首个同步任务";
+    let heroSub = "选择飞牛 NAS 文件夹，即可增量备份或实时镜像到 Google Drive";
+    let heroBtns = `<button class="btn btn-primary hero-primary-btn" id="dashHeroNewTask" type="button">${ICO.plus}<span>新建同步任务</span></button>`;
+
+    if (activeFirst) {
+      const pct = Math.min(100, Math.max(0, Number(activeFirst.percent || 0))).toFixed(1);
+      heroKicker = `当前同步 · 共 ${state.tasks.length} 个任务`;
+      heroTitle = activeFirst.taskName;
+      heroSub = `${pct}% · ${formatBytes(activeFirst.bytes)} / ${formatBytes(activeFirst.totalBytes)}${activeFirst.eta != null && activeFirst.eta >= 0 ? ` · 剩余 ${formatDuration(activeFirst.eta)}` : ""}`;
+      heroBtns = `
+        <button class="btn btn-danger hero-primary-btn" data-stop-task="${esc(activeFirst.taskId)}" type="button">${ICO.stop}<span>停止同步</span></button>
+        <button class="btn hero-ghost-btn" data-open-task="${esc(activeFirst.taskId)}" type="button">查看明细 ${ICO.chevronRight}</button>`;
+    } else if (primaryTask) {
+      heroKicker = `主要任务 · 共 ${state.tasks.length} 个任务`;
+      heroTitle = primaryTask.name;
+      const parts = [
+        primaryTask.mode === "sync" ? "完全镜像" : "增量备份",
+        formatScheduleSummary(primaryTask),
+      ];
+      if (primaryTask.watchEnabled && primaryTask.enabled) parts.push("实时监控");
+      heroSub = parts.join(" · ");
+      heroBtns = `
+        <button class="btn btn-primary hero-primary-btn" data-run-task="${esc(primaryTask.id)}" type="button">${ICO.play}<span>立即同步</span></button>
+        <button class="btn hero-ghost-btn" data-goto-tab="sync" type="button">管理任务 ${ICO.chevronRight}</button>`;
+    }
+
+    $("dashHeroCard").innerHTML = `
+      <div class="hero-banner">
+        <svg class="hero-artwork" viewBox="0 0 240 160" fill="none" aria-hidden="true">
+          <path d="M0 132 C55 104, 110 118, 165 92 C196 77, 220 70, 240 62 L240 160 L0 160 Z" fill="url(#heroHill1)" opacity="0.52"/>
+          <path d="M40 160 C95 126, 152 132, 240 94 L240 160 Z" fill="url(#heroHill2)" opacity="0.68"/>
+          <path d="M58 124 C95 120, 118 96, 146 78" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="4 4" stroke-linecap="round" opacity="0.45"/>
+          <g transform="translate(148, 22)">
+            <path d="M62 8 L6 34 L28 42 L62 8 Z" fill="#3b82f6"/>
+            <path d="M62 8 L28 42 L34 62 L44 48 L62 8 Z" fill="#1d4ed8"/>
+            <path d="M62 8 L44 48 L56 54 L62 8 Z" fill="#60a5fa"/>
+          </g>
+          <circle cx="122" cy="36" r="3" fill="#fff" opacity="0.85"/>
+          <circle cx="104" cy="54" r="2" fill="#fff" opacity="0.65"/>
+          <defs>
+            <linearGradient id="heroHill1" x1="120" y1="60" x2="120" y2="160" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#60a5fa"/>
+              <stop offset="1" stop-color="#2563eb"/>
+            </linearGradient>
+            <linearGradient id="heroHill2" x1="140" y1="90" x2="140" y2="160" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#3b82f6"/>
+              <stop offset="1" stop-color="#1d4ed8"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <div class="hero-content">
+          <div class="hero-kicker">${esc(heroKicker)}</div>
+          <div class="hero-title">${esc(heroTitle)}</div>
+          <div class="hero-sub tabular">${esc(heroSub)}</div>
+          <div class="hero-actions">${heroBtns}</div>
+        </div>
+      </div>
+      <div class="hero-strip">
+        <span class="hero-strip-label">全局限速</span>
+        <div class="hero-seg" role="group" aria-label="全局限速快捷切换">
+          ${bwPresets
+            .map((p) => {
+              const isActive = curBw.toLowerCase() === p.val.toLowerCase();
+              return `<button type="button" class="hero-seg-btn ${isActive ? "active" : ""}" data-quick-bw="${esc(p.val)}">${esc(p.label)}</button>`;
+            })
+            .join("")}
+          ${hasCustomBw ? `<button type="button" class="hero-seg-btn active" data-goto-tab="settings">${esc(curBw)}</button>` : ""}
+        </div>
+      </div>`;
+
+    // 2. Top-Right Real-time Transfer Card (FnClash style dual-metric + area sparkline)
+    const { up, down } = computeActiveSpeeds();
+    const upParts = splitSpeed(up);
+    const downParts = splitSpeed(down);
+    const totalActiveBytes = activeItems.reduce((acc, p) => acc + Number(p.bytes || 0), 0);
+    const totalHistoryBytes = state.runs.reduce((acc, r) => acc + Number(r.bytesTransferred || 0), 0);
+    const curFile = activeFirst?.transferring?.[0]?.name || "";
+
+    $("dashTrafficCard").innerHTML = `
+      <div class="bento-head">
+        <h3>实时传输</h3>
+        <span class="muted tabular">${activeItems.length > 0 ? "实时采样" : "当前空闲"}</span>
+      </div>
+      <div class="traffic-stats">
+        <div class="traffic-stat">
+          <div class="traffic-label"><span class="dir-arrow down">↓</span> 下载</div>
+          <div class="traffic-value tabular"><strong>${esc(downParts.val)}</strong><span>${esc(downParts.unit)}</span></div>
+          <div class="traffic-sub tabular">累计记录 ${formatBytes(totalHistoryBytes)}</div>
+        </div>
+        <div class="traffic-stat">
+          <div class="traffic-label"><span class="dir-arrow up">↑</span> 上传</div>
+          <div class="traffic-value tabular"><strong>${esc(upParts.val)}</strong><span>${esc(upParts.unit)}</span></div>
+          <div class="traffic-sub tabular">${activeItems.length > 0 ? `本次已传 ${formatBytes(totalActiveBytes)}` : `共 ${state.runs.length} 条记录`}</div>
+        </div>
+      </div>
+      <div class="sparkline-wrap">
+        ${buildDualSparklineSvg(state.speedHistory)}
+      </div>
+      <div class="traffic-legend tabular">
+        <span><i class="legend-bar down"></i>下载峰值 ${formatSpeed(state.peakDown)}</span>
+        <span><i class="legend-bar up"></i>上传峰值 ${formatSpeed(state.peakUp)}</span>
+      </div>
+      ${curFile ? `<div class="dash-cur-file ellipsis mono">${ICO.file}<span>${esc(curFile)}</span></div>` : ""}`;
+
+    // 3. Bottom-Left Cloud Storage Donut Card (FnClash "当前配置" mirror)
+    const accIdx = Math.min(state.dashAccountIdx, Math.max(0, state.accounts.length - 1));
+    const acc = state.accounts[accIdx];
+    const hasQuota = acc && acc.quota && acc.quota.total > 0;
+    const pctNum = hasQuota ? Math.min(100, Math.max(0, (acc.quota.used / acc.quota.total) * 100)) : 0;
+    const pctLabel = hasQuota ? (pctNum < 1 && pctNum > 0 ? "<1%" : `${Math.round(pctNum)}%`) : "—";
+    const radius = 42;
+    const circ = 2 * Math.PI * radius;
+    const offset = hasQuota ? circ * (1 - Math.max(pctNum, 1.5) / 100) : circ;
+
+    $("dashStorageCard").innerHTML = `
+      <div class="bento-head">
+        <h3>云端空间</h3>
+        <div class="bento-head-actions">
+          ${acc ? `<button class="bento-link-btn" data-test-acc="${esc(acc.id)}" type="button" title="刷新容量">${ICO.refresh}</button>` : ""}
+          <button class="bento-link-btn" data-goto-tab="settings" type="button">管理 ${ICO.chevronRight}</button>
+        </div>
+      </div>
+      <div class="storage-body">
+        <div class="donut-wrap" aria-label="云盘空间使用率 ${esc(pctLabel)}">
+          <svg class="donut-svg" viewBox="0 0 104 104">
+            <circle class="donut-track" cx="52" cy="52" r="${radius}" fill="none" stroke-width="9"/>
+            <circle class="donut-fill" cx="52" cy="52" r="${radius}" fill="none" stroke-width="9"
+              stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"
+              stroke-linecap="round" transform="rotate(-90 52 52)"/>
+          </svg>
+          <div class="donut-center">
+            <strong class="tabular">${esc(pctLabel)}</strong>
+            <span>${hasQuota ? "已用" : "未检测"}</span>
+          </div>
+        </div>
+        <div class="storage-info">
+          <div class="storage-name">${esc(acc.displayName)}</div>
+          <div class="storage-usage tabular">${
+            hasQuota
+              ? `<strong>${formatBytes(acc.quota.used)}</strong> / ${formatBytes(acc.quota.total)}`
+              : "点击右上角刷新图标检测容量"
+          }</div>
+          <div class="storage-meta tabular">${
+            hasQuota
+              ? `剩余可用 ${formatBytes(acc.quota.free ?? Math.max(0, acc.quota.total - acc.quota.used))}`
+              : acc.email && acc.email !== acc.displayName
+              ? esc(acc.email)
+              : "Google Drive 已连接"
+          }</div>
+          ${
+            state.accounts.length > 1
+              ? `<div class="acc-switcher">${state.accounts
+                  .map(
+                    (a, idx) =>
+                      `<button type="button" class="acc-dot-pill ${idx === accIdx ? "active" : ""}" data-dash-acc="${idx}">${esc(a.displayName)}</button>`
+                  )
+                  .join("")}</div>`
+              : ""
+          }
+        </div>
+      </div>`;
+
+    // 4. Bottom-Right Recent Activity / Live Files Card (FnClash "实时连接" mirror)
+    const activeFiles = activeItems.flatMap((p) =>
+      (p.transferring || []).map((f) => ({ ...f, taskId: p.taskId, taskName: p.taskName }))
+    );
+    const hasLiveFiles = activeFiles.length > 0;
+    let filter = state.dashActivityFilter;
+    if (filter === "live" && !hasLiveFiles) {
+      filter = "all";
+      state.dashActivityFilter = "all";
+    }
+
+    const okCount = state.runs.filter((r) => r.status === "success").length;
+    const failCount = state.runs.filter((r) => r.status === "failed").length;
+
+    let rowsHtml = "";
+    let badgeCount = state.runs.length;
+    if (filter === "live") {
+      badgeCount = activeFiles.length;
+      rowsHtml = `
+        <div class="mini-table">
+          <div class="mini-thead"><span>传输文件</span><span>进度</span><span class="align-r">速度</span></div>
+          ${activeFiles
+            .slice(0, 4)
+            .map(
+              (f) => `
+            <div class="mini-trow clickable" data-open-task="${esc(f.taskId)}">
+              <span class="ellipsis mono" title="${esc(f.name)}">${esc(f.name)}</span>
+              <span class="tabular"><span class="badge badge-blue">${Math.round(Number(f.percentage || 0))}%</span></span>
+              <span class="align-r tabular muted">${formatSpeed(f.speed)}</span>
+            </div>`
+            )
+            .join("")}
+        </div>`;
+    } else {
+      const filteredRuns = state.runs.filter((r) =>
+        filter === "all" ? true : r.status === filter
+      );
+      badgeCount = filteredRuns.length;
+      if (filteredRuns.length === 0) {
+        rowsHtml = `<div class="dash-empty muted">暂无符合条件的同步记录</div>`;
+      } else {
+        rowsHtml = `
+          <div class="mini-table">
+            <div class="mini-thead"><span>任务</span><span>状态</span><span class="align-r">传输量</span></div>
+            ${filteredRuns
+              .slice(0, 4)
+              .map(
+                (r) => `
+              <div class="mini-trow clickable" data-view-log="${esc(r.id)}" data-log-name="${esc(r.taskName)}">
+                <span class="ellipsis mini-task-col" title="${esc(r.taskName)}">${esc(r.taskName)}</span>
+                <span>${statusBadge(r.status)}</span>
+                <span class="align-r tabular muted">${formatBytes(r.bytesTransferred)}</span>
+              </div>`
+              )
+              .join("")}
+          </div>`;
+      }
+    }
+
+    $("dashActivityCard").innerHTML = `
+      <div class="bento-head">
+        <div class="head-left">
+          <h3>同步动态</h3>
+          <span class="count-chip tabular">${badgeCount}</span>
+        </div>
+        <div class="bento-head-actions">
+          <div class="mini-filter">
+            ${hasLiveFiles ? `<button type="button" class="mini-filter-btn ${filter === "live" ? "active" : ""}" data-dash-filter="live">传输中 ${activeFiles.length}</button>` : ""}
+            <button type="button" class="mini-filter-btn ${filter === "all" ? "active" : ""}" data-dash-filter="all">全部</button>
+            <button type="button" class="mini-filter-btn ${filter === "success" ? "active" : ""}" data-dash-filter="success">成功 ${okCount}</button>
+            ${failCount > 0 ? `<button type="button" class="mini-filter-btn ${filter === "failed" ? "active" : ""}" data-dash-filter="failed">失败 ${failCount}</button>` : ""}
+          </div>
+          <button class="bento-link-btn" data-goto-tab="logs" type="button" aria-label="查看全部日志">${ICO.chevronRight}</button>
+        </div>
+      </div>
+      ${rowsHtml}`;
   }
 
   function renderAccountStrip() {
@@ -563,6 +1042,7 @@
     }
     renderTaskDetail();
     loadTaskDetailRuns(taskId);
+    document.querySelector(".main-scroll")?.scrollTo({ top: 0, behavior: "smooth" });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -1763,7 +2243,9 @@
         if (p) {
           const isNewActive = !state.activeProgress.has(p.taskId);
           state.activeProgress.set(p.taskId, p);
+          recordSpeedSample();
           renderLiveProgress();
+          renderOverview();
           if (isNewActive) {
             renderTasks();
             if (state.selectedTaskId === p.taskId) {
@@ -1779,7 +2261,9 @@
         const payload = JSON.parse(ev.data);
         if (payload.run) {
           state.activeProgress.delete(payload.run.taskId);
+          recordSpeedSample();
           renderLiveProgress();
+          renderOverview();
           toast(
             `${payload.run.taskName}：${payload.message || payload.run.status}`,
             payload.run.status === "success" ? "ok" : payload.run.status === "canceled" ? "" : "err"
@@ -1814,6 +2298,20 @@
     document.querySelectorAll(".nav-pill").forEach((b) =>
       b.addEventListener("click", () => switchTab(b.dataset.tab))
     );
+    $("btnToggleSidebar")?.addEventListener("click", toggleSidebar);
+    $("btnThemeToggle")?.addEventListener("click", toggleTheme);
+    $("btnGlobalRefresh")?.addEventListener("click", async () => {
+      const btn = $("btnGlobalRefresh");
+      btn?.classList.add("is-spinning");
+      try {
+        await loadAll();
+        toast("状态已刷新", "ok");
+      } finally {
+        setTimeout(() => btn?.classList.remove("is-spinning"), 420);
+      }
+    });
+    $("btnOnboardBind")?.addEventListener("click", openAuthModal);
+
     document.querySelectorAll("[data-close-modal]").forEach((b) =>
       b.addEventListener("click", () => {
         const modalId = b.dataset.closeModal;
@@ -2071,8 +2569,32 @@
         openAuthModal();
         return;
       }
-      if (ev.target.closest("#btnEmptyNewTask")) {
+      if (ev.target.closest("#btnEmptyNewTask, #dashHeroNewTask")) {
         openTaskModal(null);
+        return;
+      }
+      const gotoTab = ev.target.closest("[data-goto-tab]");
+      if (gotoTab) {
+        switchTab(gotoTab.dataset.gotoTab);
+        return;
+      }
+      const quickBw = ev.target.closest("[data-quick-bw]");
+      if (quickBw) {
+        const val = quickBw.dataset.quickBw ?? "";
+        $("setBwLimit").value = val;
+        await saveGlobalSettings(val ? `全局限速已设为 ${val}` : "已切换为不限速");
+        return;
+      }
+      const dashAcc = ev.target.closest("[data-dash-acc]");
+      if (dashAcc) {
+        state.dashAccountIdx = Number(dashAcc.dataset.dashAcc) || 0;
+        renderOverview();
+        return;
+      }
+      const dashFilter = ev.target.closest("[data-dash-filter]");
+      if (dashFilter) {
+        state.dashActivityFilter = dashFilter.dataset.dashFilter || "all";
+        renderOverview();
         return;
       }
       const syncRoot = ev.target.closest("[data-sync-root]");
@@ -2154,9 +2676,11 @@
       }
       const testAcc = ev.target.closest("[data-test-acc]");
       if (testAcc) {
-        const old = testAcc.textContent;
+        const oldHtml = testAcc.innerHTML;
+        const isIconOnly = !testAcc.textContent.trim();
         testAcc.disabled = true;
-        testAcc.textContent = "测试中...";
+        if (isIconOnly) testAcc.classList.add("is-spinning");
+        else testAcc.textContent = "测试中...";
         try {
           const res = await api(`accounts/${encodeURIComponent(testAcc.dataset.testAcc)}/test`, { method: "POST" });
           toast(`连接成功，剩余空间 ${formatBytes(res.quota?.free)}`, "ok");
@@ -2165,7 +2689,8 @@
           toast(err.message, "err");
         } finally {
           testAcc.disabled = false;
-          testAcc.textContent = old;
+          testAcc.classList.remove("is-spinning");
+          testAcc.innerHTML = oldHtml;
         }
         return;
       }
@@ -2221,6 +2746,7 @@
     } catch (_) {}
   }
 
+  initShellPrefs();
   bindEvents();
   loadAll();
   connectSSE();
