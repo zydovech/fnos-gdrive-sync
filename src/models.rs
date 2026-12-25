@@ -24,7 +24,7 @@ pub struct RuntimeOptions {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxyConfig {
-    #[serde(default)]
+    #[serde(default = "default_proxy_enabled")]
     pub enabled: bool,
     #[serde(default = "default_proxy_scheme")]
     pub scheme: String, // http | https | socks5 | socks5h
@@ -40,11 +40,14 @@ pub struct ProxyConfig {
     pub no_proxy: String,
 }
 
+fn default_proxy_enabled() -> bool {
+    true
+}
 fn default_proxy_scheme() -> String {
     "http".to_string()
 }
 fn default_proxy_host() -> String {
-    "127.0.0.1".to_string()
+    "172.30.31.2".to_string()
 }
 fn default_proxy_port() -> u16 {
     7890
@@ -56,7 +59,7 @@ fn default_no_proxy() -> String {
 impl Default for ProxyConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: default_proxy_enabled(),
             scheme: default_proxy_scheme(),
             host: default_proxy_host(),
             port: default_proxy_port(),

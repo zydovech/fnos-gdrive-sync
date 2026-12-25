@@ -499,9 +499,9 @@
   function renderSettingsForm() {
     const s = state.settings;
     if (!s) return;
-    $("proxyEnabled").checked = !!s.proxy?.enabled;
+    $("proxyEnabled").checked = s.proxy?.enabled !== false;
     $("proxyScheme").value = s.proxy?.scheme || "http";
-    $("proxyHost").value = s.proxy?.host || "127.0.0.1";
+    $("proxyHost").value = s.proxy?.host || "172.30.31.2";
     $("proxyPort").value = s.proxy?.port || 7890;
     $("proxyUser").value = s.proxy?.username || "";
     $("proxyPass").value = s.proxy?.password || "";

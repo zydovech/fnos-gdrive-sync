@@ -1,5 +1,5 @@
 appname=fngdrivesync
-version=1.2.1
+version=1.2.2
 display_name=Google Drive 同步
 desc=基于 Rust 与 rclone 引擎打造的飞牛 fnOS 原生 Google Drive 同步应用。内置免配置 Google 一键授权登录，支持在应用内直接调起飞牛原生文件夹选择器授权任意 NAS 文件夹（含管理员存储空间全盘视角），支持单向增量备份与完全镜像、HTTP/SOCKS5 代理、Cron/间隔定时调度、inotify 文件变动实时监控、排除规则过滤、软件自动更新及实时进度日志查看。
 source=thirdparty
@@ -14,4 +14,4 @@ checkport=false
 disable_authorization_path=false
 desktop_uidir=ui
 desktop_applaunchname=fngdrivesync.main
-changelog=v1.2.1：飞牛原生文件夹选择器补充「存储空间（storage）」管理员分组，管理员现可在选择器左侧直接浏览并授权整个 NAS 所有存储空间及全部用户目录；设置页「+ 从飞牛选择」支持一次多选授权。
+changelog=v1.2.2：默认开启网络代理并预置 http://172.30.31.2:7890，开箱即用无需手动配置（保留设置页按需修改）；同时完善 HTTP 客户端 NO_PROXY 本地回环绕过规则。

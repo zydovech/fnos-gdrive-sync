@@ -227,8 +227,14 @@ pub fn build_http_client_with_redirect(
         .no_proxy();
 
     if let Some(proxy_url) = proxy_cfg.proxy_url() {
+        let no_proxy_str = if proxy_cfg.no_proxy.trim().is_empty() {
+            "localhost,127.0.0.1,::1"
+        } else {
+            proxy_cfg.no_proxy.trim()
+        };
         let p = reqwest::Proxy::all(&proxy_url)
-            .with_context(|| format!("代理地址配置无效: {}", proxy_cfg.masked_url()))?;
+            .with_context(|| format!("代理地址配置无效: {}", proxy_cfg.masked_url()))?
+            .no_proxy(reqwest::NoProxy::from_string(no_proxy_str));
         builder = builder.proxy(p);
     }
 
