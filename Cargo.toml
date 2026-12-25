@@ -1,6 +1,6 @@
 [package]
 name = "fngdrivesync"
-version = "1.3.2"
+version = "1.3.3"
 edition = "2024"
 description = "飞牛 fnOS 原生 Google Drive 同步应用（Rust + rclone）"
 

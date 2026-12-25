@@ -348,6 +348,7 @@ impl Store {
             let mut st = self.state.write().unwrap();
             next.transfers = next.transfers.clamp(1, 32);
             next.checkers = next.checkers.clamp(1, 64);
+            next.bw_limit = next.bw_limit.trim().to_string();
             next.retries = next.retries.clamp(1, 10);
             next.log_retention_days = next.log_retention_days.clamp(1, 365);
             if next.drive_chunk_size.trim().is_empty() {
@@ -911,6 +912,36 @@ mod tests {
         let after_reauth_conf = fs::read_to_string(store.rclone_conf()).unwrap();
         assert!(after_reauth_conf.contains("rt_new_grant"));
         assert!(!after_reauth_conf.contains("fresh_access_from_rclone"));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn default_bw_limit_applies_to_fresh_install_and_preserves_empty_config() {
+        let base = std::env::temp_dir().join(format!("fngdrivesync_bw_{}", new_short_id()));
+        let opts = RuntimeOptions {
+            data_dir: base.to_string_lossy().to_string(),
+            rclone_bin: "rclone".into(),
+            socket_path: None,
+            http_addr: None,
+            gateway_prefix: "/app/fngdrivesync".into(),
+            accessible_paths: vec![],
+            share_paths: vec![],
+            dev_mode: false,
+        };
+
+        // 1. Fresh install defaults to 10M.
+        let store = Store::new(&opts).unwrap();
+        assert_eq!(store.get_settings().bw_limit, "10M");
+
+        // 2. Clearing bw_limit persists empty string and is preserved across reloads.
+        let mut settings = store.get_settings();
+        settings.bw_limit = "   ".into();
+        let saved = store.save_settings(settings).unwrap();
+        assert_eq!(saved.bw_limit, "");
+
+        let reloaded = Store::new(&opts).unwrap();
+        assert_eq!(reloaded.get_settings().bw_limit, "");
 
         let _ = fs::remove_dir_all(&base);
     }

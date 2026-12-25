@@ -518,7 +518,7 @@
     if (!s) return;
     $("setTransfers").value = s.transfers || 4;
     $("setCheckers").value = s.checkers || 8;
-    $("setBwLimit").value = s.bwLimit || "";
+    $("setBwLimit").value = s.bwLimit ?? "10M";
     $("setChunkSize").value = s.driveChunkSize || "32M";
     $("setRetries").value = s.retries || 3;
     $("setLogDays").value = s.logRetentionDays || 14;

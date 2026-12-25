@@ -225,7 +225,7 @@ pub struct GlobalSettings {
     pub transfers: u32,
     #[serde(default = "default_checkers")]
     pub checkers: u32,
-    #[serde(default)]
+    #[serde(default = "default_bw_limit")]
     pub bw_limit: String,
     #[serde(default = "default_chunk_size")]
     pub drive_chunk_size: String,
@@ -245,6 +245,9 @@ fn default_transfers() -> u32 {
 fn default_checkers() -> u32 {
     8
 }
+fn default_bw_limit() -> String {
+    "10M".to_string()
+}
 fn default_chunk_size() -> String {
     "32M".to_string()
 }
@@ -260,7 +263,7 @@ impl Default for GlobalSettings {
         Self {
             transfers: default_transfers(),
             checkers: default_checkers(),
-            bw_limit: String::new(),
+            bw_limit: default_bw_limit(),
             drive_chunk_size: default_chunk_size(),
             retries: default_retries(),
             log_retention_days: default_log_retention_days(),
