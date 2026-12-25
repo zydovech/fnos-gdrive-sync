@@ -1,5 +1,5 @@
 appname=fngdrivesync
-version=1.3.3
+version=1.3.4
 display_name=Google Drive 同步
 desc=基于 Rust 与 rclone 引擎打造的飞牛 fnOS 原生 Google Drive 同步应用。内置免配置 Google 一键授权登录，支持在应用内直接调起飞牛原生文件夹选择器授权任意 NAS 文件夹（含管理员存储空间全盘视角），支持单向增量备份与完全镜像、Cron/间隔定时调度、inotify 文件变动实时监控、排除规则过滤、软件自动更新及桌面/手机双端自适应界面。
 source=thirdparty
@@ -14,4 +14,4 @@ checkport=false
 disable_authorization_path=false
 desktop_uidir=ui
 desktop_applaunchname=fngdrivesync.main
-changelog=v1.3.3：新安装默认开启 10M（约 10 MB/s）全局限速以防止同步占满带宽；已有旧配置保持不变，清空保存仍可不限速。
+changelog=v1.3.4：修复标准 5 段 Cron 表达式星期字段解析问题（支持 0/7 表示周日、1-6 表示周一至周六及跨周范围如 5-7/FRI-SUN），解决点击「每周日 02:30」预设报错及数字星期偏移 1 天的问题。
