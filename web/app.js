@@ -27,6 +27,15 @@
 
   const $ = (id) => document.getElementById(id);
 
+  const ICO = {
+    folder: `<svg class="ico ico-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>`,
+    cloud: `<svg class="ico" style="color:#16a34a" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`,
+    arrowRight: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>`,
+    arrowLeft: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>`,
+    emptyFolder: `<svg class="ico-md" style="width:24px;height:24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>`,
+    emptyLog: `<svg class="ico-md" style="width:24px;height:24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+  };
+
   async function api(path, options = {}) {
     const res = await fetch(`./api/${path}`, {
       headers: {
@@ -232,7 +241,8 @@
         <div class="root-item">
           <div>
             <div class="root-title">
-              <span>📁 ${esc(r.semanticPath || r.name)}</span>
+              ${ICO.folder}
+              <span>${esc(r.semanticPath || r.name)}</span>
               <span class="badge ${r.source === "shared_access" ? "badge-blue" : "badge-gray"}">
                 ${r.source === "shared_access" ? "飞牛授权" : "应用目录"}
               </span>
@@ -265,7 +275,7 @@
             <div>
               <div class="connect-title">尚未连接 Google Drive 账号</div>
               <div class="sub-hint">
-                授权登录后即可选择飞牛文件夹同步到云端
+                点击右侧一键授权登录后，即可选择飞牛文件夹同步到云端
                 ${!state.systemInfo?.proxyEnabled ? ' · <button class="link-btn" id="inlineGotoProxy" type="button">需要网络代理？去设置</button>' : ""}
               </div>
             </div>
@@ -282,7 +292,7 @@
         </div>`;
     } else {
       card.innerHTML = `
-        <div class="card-head" style="margin-bottom:10px;">
+        <div class="card-head" style="margin-bottom:12px;">
           <div class="head-left">
             <h2>Google Drive 账号</h2>
             <span class="badge badge-green">已连接 ${state.accounts.length} 个</span>
@@ -305,7 +315,8 @@
               <div class="account-row">
                 <div class="account-row-main">
                   <div class="account-row-title">
-                    <span>☁️ ${esc(a.displayName)}</span>
+                    ${ICO.cloud}
+                    <span>${esc(a.displayName)}</span>
                     ${a.email && a.email !== a.displayName ? `<span class="muted">${esc(a.email)}</span>` : ""}
                   </div>
                   ${quotaHtml}
@@ -324,7 +335,7 @@
     const sel = $("taskRemoteId");
     const prev = sel.value;
     if (state.accounts.length === 0) {
-      sel.innerHTML = `<option value="">请先授权登录 Google Drive</option>`;
+      sel.innerHTML = `<option value="">请先登录 Google Drive</option>`;
     } else {
       sel.innerHTML = state.accounts
         .map((a) => `<option value="${esc(a.id)}">${esc(a.displayName)}${a.email && a.email !== a.displayName ? ` (${esc(a.email)})` : ""}</option>`)
@@ -385,9 +396,10 @@
     if (state.tasks.length === 0) {
       list.innerHTML = `
         <div class="empty-box">
+          <div class="empty-illus">${ICO.emptyFolder}</div>
           <div class="empty-title">暂无同步任务</div>
           <p class="muted">选择飞牛中的文件夹，一键备份或同步到 Google Drive</p>
-          <button class="btn btn-primary" id="btnEmptyNewTask" type="button">+ 选择飞牛文件夹开始同步</button>
+          <button class="btn btn-primary" id="btnEmptyNewTask" type="button">+ 新建同步任务</button>
         </div>`;
       return;
     }
@@ -395,13 +407,13 @@
     list.innerHTML = state.tasks
       .map((t) => {
         const running = t.running || state.activeProgress.has(t.id);
-        const arrow = t.direction === "download" ? "←" : "→";
-        const modeTag = t.mode === "sync" ? '<span class="badge badge-amber">镜像</span>' : '<span class="badge badge-blue">备份</span>';
+        const arrow = t.direction === "download" ? ICO.arrowLeft : ICO.arrowRight;
+        const modeTag = t.mode === "sync" ? '<span class="badge badge-amber">完全镜像</span>' : '<span class="badge badge-blue">增量备份</span>';
         const schedTag =
           t.scheduleType === "cron"
             ? `<span class="badge badge-gray">Cron ${esc(t.cronExpr)}</span>`
             : t.scheduleType === "interval"
-            ? `<span class="badge badge-gray">每 ${t.intervalMinutes} 分钟</span>`
+            ? `<span class="badge badge-gray">每 ${t.intervalMinutes >= 60 && t.intervalMinutes % 60 === 0 ? `${t.intervalMinutes / 60} 小时` : `${t.intervalMinutes} 分钟`}</span>`
             : "";
         const remoteDisplay = `${t.accountName}${t.remotePath ? ` / ${t.remotePath}` : " / 根目录"}`;
 
@@ -415,11 +427,11 @@
               ${t.watchEnabled && t.enabled ? '<span class="badge badge-green">实时</span>' : ""}
               ${schedTag}
             </div>
-            <div class="row-actions">
+            <div class="row-actions" style="gap:4px;">
               ${
                 running
                   ? `<button class="btn btn-danger btn-sm" data-stop-task="${esc(t.id)}" type="button">停止</button>`
-                  : `<button class="btn btn-primary btn-sm" data-run-task="${esc(t.id)}" type="button">同步</button>
+                  : `<button class="btn btn-primary btn-sm" data-run-task="${esc(t.id)}" type="button">立即同步</button>
                      <button class="btn btn-ghost btn-sm" data-dry-task="${esc(t.id)}" type="button" title="模拟运行不修改文件">试运行</button>`
               }
               <button class="btn btn-ghost btn-sm" data-edit-task="${esc(t.id)}" type="button">编辑</button>
@@ -427,13 +439,13 @@
             </div>
           </div>
 
-          <div class="task-route">
-            <span title="${esc(t.localPath)}">📁 ${esc(t.localSemanticPath || t.localPath)}</span>
-            <span class="route-arrow">${arrow}</span>
-            <span>☁️ ${esc(remoteDisplay)}</span>
+          <div class="task-route-pill">
+            <span class="route-node" title="${esc(t.localPath)}">${ICO.folder}<span>${esc(t.localSemanticPath || t.localPath)}</span></span>
+            <span class="route-arrow" title="${t.direction === "download" ? "从云端下载到飞牛" : "从飞牛上传到云端"}">${arrow}</span>
+            <span class="route-node">${ICO.cloud}<span>${esc(remoteDisplay)}</span></span>
           </div>
 
-          <div class="task-foot">
+          <div class="task-foot tabular">
             ${
               t.lastRunAt
                 ? `<span>上次：${esc(formatTime(t.lastRunAt))} ${statusBadge(t.lastStatus)} ${esc(t.lastSummary || t.lastError || "")}</span>`
@@ -449,39 +461,48 @@
   function renderRuns() {
     const box = $("runsTableContainer");
     if (!state.runs || state.runs.length === 0) {
-      box.innerHTML = `<div class="empty-box"><div class="muted">暂无同步记录</div></div>`;
+      box.innerHTML = `
+        <div class="empty-box">
+          <div class="empty-illus">${ICO.emptyLog}</div>
+          <div class="empty-title">暂无同步记录</div>
+          <p class="muted">执行同步任务后，这里将展示传输统计与详细日志</p>
+        </div>`;
       return;
     }
     box.innerHTML = `
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>时间</th>
-            <th>任务</th>
-            <th>方式</th>
-            <th>状态</th>
-            <th>传输量</th>
-            <th>耗时</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          ${state.runs
-            .map(
-              (r) => `
-            <tr>
-              <td style="white-space:nowrap;">${esc(formatTime(r.startedAt))}</td>
-              <td><strong>${esc(r.taskName)}</strong></td>
-              <td><span class="badge badge-gray">${esc(triggerLabel(r.trigger))}</span></td>
-              <td>${statusBadge(r.status)}</td>
-              <td style="white-space:nowrap;">${formatBytes(r.bytesTransferred)} (${r.filesTransferred}个)</td>
-              <td style="white-space:nowrap;">${formatDuration(r.durationSec)}</td>
-              <td><button class="btn btn-ghost btn-sm" data-view-log="${esc(r.id)}" data-log-name="${esc(r.taskName)}" type="button">日志</button></td>
-            </tr>`
-            )
-            .join("")}
-        </tbody>
-      </table>`;
+      <div class="run-list">
+        ${state.runs
+          .map((r) => {
+            const dotCls =
+              r.status === "success"
+                ? "dot-ok"
+                : r.status === "failed"
+                ? "dot-err"
+                : r.status === "running"
+                ? "dot-warn"
+                : "dot-muted";
+            return `
+            <div class="run-row">
+              <div class="run-row-left">
+                <span class="dot ${dotCls}"></span>
+                <div>
+                  <div class="run-row-title">
+                    <span>${esc(r.taskName)}</span>
+                    ${statusBadge(r.status)}
+                    <span class="badge badge-gray">${esc(triggerLabel(r.trigger))}</span>
+                  </div>
+                  <div class="run-row-meta">${esc(formatTime(r.startedAt))}${r.message ? ` · ${esc(r.message)}` : ""}</div>
+                </div>
+              </div>
+              <div class="run-row-right">
+                <span>${formatBytes(r.bytesTransferred)} · ${r.filesTransferred} 文件</span>
+                <span class="muted">${formatDuration(r.durationSec)}</span>
+                <button class="btn btn-secondary btn-xs" data-view-log="${esc(r.id)}" data-log-name="${esc(r.taskName)}" type="button">查看日志</button>
+              </div>
+            </div>`;
+          })
+          .join("")}
+      </div>`;
   }
 
   async function loadRuns() {
@@ -834,15 +855,56 @@
   });
 
   // --- Task Modal ---
+  function setTaskDirection(dir) {
+    const clean = dir === "download" ? "download" : "upload";
+    $("taskDirection").value = clean;
+    $("dirSwapLabel").textContent =
+      clean === "download" ? "下载到飞牛 NAS" : "上传到 Google Drive";
+    const arrow = $("dirArrowIcon");
+    if (arrow) {
+      arrow.innerHTML =
+        clean === "download"
+          ? `<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>`
+          : `<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>`;
+    }
+    updateTaskModalVisibility();
+  }
+
+  function setTaskMode(mode) {
+    const clean = mode === "sync" ? "sync" : "copy";
+    $("taskMode").value = clean;
+    document.querySelectorAll("#taskModeCards .mode-card").forEach((card) => {
+      card.classList.toggle("active", card.dataset.mode === clean);
+    });
+    updateTaskModalVisibility();
+  }
+
+  function setTaskSchedule(sched) {
+    const clean = ["manual", "interval", "cron"].includes(sched) ? sched : "manual";
+    $("taskScheduleType").value = clean;
+    document.querySelectorAll("#taskScheduleTabs .seg-tab").forEach((tab) => {
+      tab.classList.toggle("active", tab.dataset.schedule === clean);
+    });
+    updateTaskModalVisibility();
+  }
+
+  function setTaskInterval(mins) {
+    const val = String(mins || 60);
+    $("taskIntervalMinutes").value = val;
+    document.querySelectorAll("#taskIntervalChips .chip").forEach((chip) => {
+      chip.classList.toggle("active", chip.dataset.interval === val);
+    });
+  }
+
   function updateTaskModalVisibility() {
-    const [dir, mode] = $("taskDirectionMode").value.split(":");
-    const sched = $("taskScheduleType").value;
+    const dir = $("taskDirection").value || "upload";
+    const mode = $("taskMode").value || "copy";
+    const sched = $("taskScheduleType").value || "manual";
     const watchOn = $("taskWatchEnabled").checked;
 
     $("syncSafetyBox").classList.toggle("hidden", mode !== "sync");
     $("intervalGroup").classList.toggle("hidden", sched !== "interval");
     $("cronGroup").classList.toggle("hidden", sched !== "cron");
-    $("cronExtras").classList.toggle("hidden", sched !== "cron");
     $("watchOptionRow").classList.toggle("hidden", dir !== "upload");
     $("watchDebounceBox").classList.toggle("hidden", !watchOn || dir !== "upload");
   }
@@ -850,20 +912,24 @@
   function updateTaskLocalHint(rawPath, semanticPath = "") {
     const hint = $("taskLocalSemanticHint");
     if (!hint) return;
+    let display = "";
     if (semanticPath && semanticPath !== rawPath) {
-      hint.textContent = `飞牛路径：${semanticPath}`;
-      return;
-    }
-    if (rawPath) {
+      display = semanticPath;
+    } else if (rawPath) {
       const matched = (state.systemInfo?.rootDetails || []).find(
         (r) => rawPath === r.path || rawPath.startsWith(r.path + "/")
       );
       if (matched && matched.semanticPath && matched.semanticPath !== matched.path) {
-        hint.textContent = `飞牛路径：${matched.semanticPath}${rawPath.slice(matched.path.length)}`;
-        return;
+        display = `${matched.semanticPath}${rawPath.slice(matched.path.length)}`;
       }
     }
-    hint.textContent = "支持点击「从飞牛选择」直接授权并挑选飞牛中的任意文件夹";
+    if (display) {
+      hint.textContent = display;
+      hint.classList.remove("hidden");
+    } else {
+      hint.textContent = "";
+      hint.classList.add("hidden");
+    }
   }
 
   function openTaskModal(task = null, prefill = null) {
@@ -881,15 +947,12 @@
     $("taskId").value = task?.id || "";
     $("taskName").value = task?.name || (prefill?.name ? `${prefill.name} 备份` : "");
     $("taskEnabled").checked = task ? !!task.enabled : true;
-    $("taskDirectionMode").value = `${dir}:${mode}`;
     $("taskLocalPath").value = initLocal;
     updateTaskLocalHint(initLocal, initSemantic);
     $("taskRemoteId").value = task?.remoteId || state.accounts[0]?.id || "";
     $("taskRemotePath").value = task?.remotePath || "";
     $("taskUseTrash").checked = task ? !!task.useTrash : true;
     $("taskBackupDir").value = task?.backupDir || "";
-    $("taskScheduleType").value = task?.scheduleType || "manual";
-    $("taskIntervalMinutes").value = String(task?.intervalMinutes || 60);
     $("taskCronExpr").value = task?.cronExpr || "0 3 * * *";
     $("taskWatchEnabled").checked = !!task?.watchEnabled;
     $("taskWatchDebounce").value = String(task?.watchDebounceSec || 15);
@@ -897,6 +960,11 @@
     $("taskBwLimit").value = task?.bwLimit || "";
     $("taskTransfers").value = String(task?.transfers || 0);
     $("cronPreviewBox").classList.add("hidden");
+
+    setTaskDirection(dir);
+    setTaskMode(mode);
+    setTaskSchedule(task?.scheduleType || "manual");
+    setTaskInterval(task?.intervalMinutes || 60);
 
     renderExcludePresetCheckboxes(
       task ? task.excludePresets || [] : ["nas_system", "macos_windows", "temp_files"]
@@ -907,16 +975,26 @@
 
   async function saveTaskFromModal() {
     const id = $("taskId").value;
-    const [direction, mode] = $("taskDirectionMode").value.split(":");
+    const direction = $("taskDirection").value || "upload";
+    const mode = $("taskMode").value || "copy";
+    const localPath = $("taskLocalPath").value.trim();
     const excludePresets = Array.from(document.querySelectorAll(".exclude-preset-cb:checked")).map(
       (cb) => cb.value
     );
+
+    let name = $("taskName").value.trim();
+    if (!name && localPath) {
+      const hintText = $("taskLocalSemanticHint")?.textContent?.trim() || "";
+      const folder = (hintText || localPath).split("/").filter(Boolean).pop();
+      name = folder ? `${folder}${mode === "sync" ? " 镜像" : " 备份"}` : "Google Drive 同步";
+    }
+
     const payload = {
-      name: $("taskName").value.trim(),
+      name,
       enabled: $("taskEnabled").checked,
       direction,
       mode,
-      localPath: $("taskLocalPath").value.trim(),
+      localPath,
       remoteId: $("taskRemoteId").value,
       remotePath: $("taskRemotePath").value.trim(),
       useTrash: $("taskUseTrash").checked,
@@ -1058,7 +1136,7 @@
         .map(
           (r) => `
         <div class="picker-item" data-pick-path="${esc(r.path)}">
-          <span>📁</span>
+          ${ICO.folder}
           <div>
             <div><strong>${esc(r.semanticPath || r.name)}</strong></div>
             <div class="muted">${esc(r.path)}</div>
@@ -1104,7 +1182,7 @@
           entries.length === 0
             ? `<div class="empty-box muted">暂无子目录，可直接点击「选择此目录」</div>`
             : entries
-                .map((e) => `<div class="picker-item" data-pick-path="${esc(e.path)}"><span>📁</span><span>${esc(e.name)}</span></div>`)
+                .map((e) => `<div class="picker-item" data-pick-path="${esc(e.path)}">${ICO.folder}<span>${esc(e.name)}</span></div>`)
                 .join("");
       } else {
         const clean = (targetPath || "").replace(/^\/+|\/+$/g, "");
@@ -1118,7 +1196,7 @@
           entries.length === 0
             ? `<div class="empty-box muted">暂无云端子目录，可直接点击「选择此目录」</div>`
             : entries
-                .map((e) => `<div class="picker-item" data-pick-path="${esc(e.path)}"><span>☁️</span><span>${esc(e.name)}</span></div>`)
+                .map((e) => `<div class="picker-item" data-pick-path="${esc(e.path)}">${ICO.cloud}<span>${esc(e.name)}</span></div>`)
                 .join("");
       }
     } catch (err) {
@@ -1423,9 +1501,22 @@
     // Task controls
     $("btnNewTask").addEventListener("click", () => openTaskModal(null));
     $("btnSaveTask").addEventListener("click", saveTaskFromModal);
-    $("taskDirectionMode").addEventListener("change", updateTaskModalVisibility);
-    $("taskScheduleType").addEventListener("change", updateTaskModalVisibility);
+    $("btnToggleDirection").addEventListener("click", () =>
+      setTaskDirection($("taskDirection").value === "download" ? "upload" : "download")
+    );
+    document.querySelectorAll("#taskModeCards .mode-card").forEach((card) =>
+      card.addEventListener("click", () => setTaskMode(card.dataset.mode))
+    );
+    document.querySelectorAll("#taskScheduleTabs .seg-tab").forEach((tab) =>
+      tab.addEventListener("click", () => setTaskSchedule(tab.dataset.schedule))
+    );
+    document.querySelectorAll("#taskIntervalChips .chip").forEach((chip) =>
+      chip.addEventListener("click", () => setTaskInterval(chip.dataset.interval))
+    );
     $("taskWatchEnabled").addEventListener("change", updateTaskModalVisibility);
+    $("taskLocalPath").addEventListener("input", () =>
+      updateTaskLocalHint($("taskLocalPath").value.trim())
+    );
     $("btnPreviewCron").addEventListener("click", previewCron);
     document.querySelectorAll("[data-cron]").forEach((c) =>
       c.addEventListener("click", () => {
