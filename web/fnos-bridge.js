@@ -1,7 +1,16 @@
 import { TrimApp } from "./vendor/trim-web-app.mjs";
 
 const APP_NAME = "fngdrivesync";
-const SIDEBAR_GROUPS = ["myFiles", "otherShare", "external", "remote", "favorites", "team"];
+// Include "storage" so fnOS administrators can browse and authorize any folder across all NAS storage pools (/vol1, /vol2, all users, etc.).
+const SIDEBAR_GROUPS = [
+  "myFiles",
+  "storage",
+  "team",
+  "external",
+  "remote",
+  "otherShare",
+  "favorites",
+];
 
 let sdk = null;
 let initDone = false;
@@ -61,7 +70,7 @@ window.FnosBridge = {
    * - Standalone browser over fnOS Unified Gateway: opens `sdk.openAppAuth('pickSharedFile', ...)`.
    * - Local/non-fnOS browser: returns `{ unsupported: true }`.
    */
-  async pickSharedFolder({ viaGateway = false, onStandaloneResult = null } = {}) {
+  async pickSharedFolder({ viaGateway = false, multiple = false, onStandaloneResult = null } = {}) {
     const s = await ensureSdk();
     if (!s) {
       return { unsupported: true };
@@ -73,6 +82,7 @@ window.FnosBridge = {
         title: "选择要同步到 Google Drive 的飞牛文件夹",
         okText: "确认并授权",
         sidebarGroup: SIDEBAR_GROUPS,
+        multiple: !!multiple,
         creatable: true,
       });
       if (!res) {

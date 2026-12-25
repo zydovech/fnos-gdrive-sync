@@ -996,7 +996,7 @@
     }
   }
 
-  async function pickFnosNativeFolder({ onSelected = null, fallbackToLocalPicker = true } = {}) {
+  async function pickFnosNativeFolder({ onSelected = null, fallbackToLocalPicker = true, multiple = false } = {}) {
     if (!window.FnosBridge) {
       if (fallbackToLocalPicker) await openLocalPicker();
       return;
@@ -1004,6 +1004,7 @@
     try {
       const res = await window.FnosBridge.pickSharedFolder({
         viaGateway: !!state.systemInfo?.viaGateway,
+        multiple,
         onStandaloneResult: async (authResult) => {
           if (authResult.status === "success") {
             const roots = await refreshFnosFolders(false);
@@ -1530,7 +1531,7 @@
       window.location.href = "./api/update/download-fpk";
     });
     $("btnAddFnosFolder").addEventListener("click", () =>
-      pickFnosNativeFolder({ fallbackToLocalPicker: false })
+      pickFnosNativeFolder({ fallbackToLocalPicker: false, multiple: true })
     );
     $("btnRefreshFnosFolders").addEventListener("click", () => refreshFnosFolders(true));
     $("btnOpenFnosSettings").addEventListener("click", () => window.FnosBridge?.openAppSetting());
