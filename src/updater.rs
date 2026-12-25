@@ -251,22 +251,27 @@ impl Updater {
 
         let client = build_http_client(&settings.proxy, 20)?;
         let url = format!("{}/repos/{}/releases/latest", self.api_base, repo);
-        let mut req = client
-            .get(&url)
-            .header(USER_AGENT, format!("{APP_NAME}/{APP_VERSION}"))
-            .header(ACCEPT, "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28");
+        let build_req = |with_token: bool| {
+            let mut req = client
+                .get(&url)
+                .header(USER_AGENT, format!("{APP_NAME}/{APP_VERSION}"))
+                .header(ACCEPT, "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28");
+            if with_token {
+                let token = settings.update.github_token.trim();
+                if !token.is_empty() {
+                    req = req.header(AUTHORIZATION, format!("Bearer {token}"));
+                }
+            }
+            req
+        };
 
-        let token = settings.update.github_token.trim();
-        if !token.is_empty() {
-            req = req.header(AUTHORIZATION, format!("Bearer {token}"));
-        }
-
-        let resp = match req.send().await {
+        let has_token = !settings.update.github_token.trim().is_empty();
+        let mut resp = match build_req(has_token).send().await {
             Ok(r) => r,
             Err(err) => {
                 let msg = format!(
-                    "无法连接 GitHub（如 NAS 未开启透明代理，请先在网络代理中配置并测试连通）: {err}"
+                    "无法连接 GitHub（请确认网络代理可用后重试）: {err}"
                 );
                 self.set_status_and_broadcast(|st| {
                     st.state = "error".to_string();
@@ -278,12 +283,21 @@ impl Updater {
             }
         };
 
+        // If a previously saved token expired or was revoked after the repo became public,
+        // transparently retry anonymously so public release checks keep working seamlessly.
+        if has_token && resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+            warn!("Stored GitHub token returned 401; retrying release check anonymously for public repo");
+            if let Ok(anon_resp) = build_req(false).send().await {
+                resp = anon_resp;
+            }
+        }
+
         let code = resp.status();
         if !code.is_success() {
             let hint = match code.as_u16() {
-                404 => "未找到已发布的 Release，或仓库为私有且尚未配置只读 GitHub Token（Contents: Read）".to_string(),
-                401 => "GitHub Token 无效或已过期，请在下方更新源配置中重新填入".to_string(),
-                403 => "GitHub API 访问受限（Token 权限不足或匿名速率限制），可配置只读 Token 后重试".to_string(),
+                404 => "未找到已发布的 Release".to_string(),
+                401 => "GitHub 认证失败，请稍后重试".to_string(),
+                403 => "GitHub API 访问频率受限，请稍后再试".to_string(),
                 _ => format!("GitHub API 返回异常状态码 HTTP {}", code.as_u16()),
             };
             self.set_status_and_broadcast(|st| {
@@ -699,7 +713,9 @@ impl Updater {
                 .await
                 .context("请求 GitHub Asset API 失败")?;
 
-            if resp.status().is_redirection() {
+            if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+                warn!("Stored GitHub token returned 401 on asset download; falling back to public download URL");
+            } else if resp.status().is_redirection() {
                 let loc = resp
                     .headers()
                     .get(LOCATION)
@@ -718,12 +734,11 @@ impl Updater {
                     bail!("下载产物返回 HTTP {}", dl.status().as_u16());
                 }
                 return Ok(dl);
-            }
-
-            if !resp.status().is_success() {
+            } else if resp.status().is_success() {
+                return Ok(resp);
+            } else {
                 bail!("GitHub Asset API 返回 HTTP {}", resp.status().as_u16());
             }
-            return Ok(resp);
         }
 
         let target_url = if !asset.browser_download_url.trim().is_empty() {
@@ -1128,9 +1143,9 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  fngdrivesync-1
             0,
         );
 
-        // 1. Without token, private repo returns helpful 404 error.
+        // 1. Without token, private repo returns 404 release error.
         let err = updater.check_for_update().await.unwrap_err();
-        assert!(err.to_string().contains("Token"));
+        assert!(err.to_string().contains("Release"));
 
         // 2. Configure read-only token and verify update discovery.
         let mut settings = store.get_settings();
@@ -1153,6 +1168,118 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  fngdrivesync-1
         //    and MUST NOT leave a broken binary in updates/fngdrivesync.
         assert!(updater.apply_update(false).await.is_err());
         assert!(!store.updates_dir().join(APP_NAME).exists());
+
+        srv.abort();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn public_repo_falls_back_anonymously_when_legacy_token_is_401() {
+        use axum::{
+            Router,
+            extract::State,
+            http::{HeaderMap, StatusCode},
+            response::IntoResponse,
+            routing::get,
+        };
+
+        let base = std::env::temp_dir().join(format!("fngdrivesync-pub-fb-{}", uuid::Uuid::new_v4()));
+        let data_dir = base.join("data");
+        fs::create_dir_all(&data_dir).unwrap();
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://{addr}");
+
+        let fake_fpk = b"PUBLIC_FPK_BYTES".to_vec();
+        let release_json = serde_json::json!({
+            "tag_name": "v9.9.8",
+            "name": "v9.9.8",
+            "body": "Public release",
+            "html_url": format!("{base_url}/releases/v9.9.8"),
+            "published_at": "2026-12-25T00:00:00Z",
+            "assets": [
+                {
+                    "name": "fngdrivesync-9.9.8-x86.fpk",
+                    "size": fake_fpk.len(),
+                    "url": format!("{base_url}/assets/fpk"),
+                    "browser_download_url": format!("{base_url}/public/fpk")
+                }
+            ]
+        })
+        .to_string();
+
+        #[derive(Clone)]
+        struct PubState {
+            release_json: String,
+            fpk_bytes: Vec<u8>,
+        }
+
+        let app = Router::new()
+            .route(
+                "/repos/zydovech/fnos-gdrive-sync/releases/latest",
+                get(|State(s): State<PubState>, headers: HeaderMap| async move {
+                    if headers.get(AUTHORIZATION).is_some() {
+                        return (StatusCode::UNAUTHORIZED, "Bad credentials").into_response();
+                    }
+                    (StatusCode::OK, [("content-type", "application/json")], s.release_json)
+                        .into_response()
+                }),
+            )
+            .route(
+                "/assets/fpk",
+                get(|headers: HeaderMap| async move {
+                    assert!(headers.get(AUTHORIZATION).is_some());
+                    (StatusCode::UNAUTHORIZED, "Bad credentials").into_response()
+                }),
+            )
+            .route(
+                "/public/fpk",
+                get(|State(s): State<PubState>, headers: HeaderMap| async move {
+                    assert!(headers.get(AUTHORIZATION).is_none());
+                    (StatusCode::OK, s.fpk_bytes).into_response()
+                }),
+            )
+            .with_state(PubState {
+                release_json,
+                fpk_bytes: fake_fpk.clone(),
+            });
+
+        let srv = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let opts = RuntimeOptions {
+            data_dir: data_dir.to_string_lossy().to_string(),
+            rclone_bin: "rclone".into(),
+            socket_path: None,
+            http_addr: None,
+            gateway_prefix: "/app/fngdrivesync".into(),
+            accessible_paths: vec![],
+            share_paths: vec![],
+            dev_mode: true,
+        };
+        let store = Arc::new(Store::new(&opts).unwrap());
+        let mut settings = store.get_settings();
+        settings.update.github_token = "ghp_revoked_old_token".into();
+        store.save_settings(settings).unwrap();
+
+        let syncer = SyncManager::new(Arc::clone(&store), RcloneClient::new("rclone".into()));
+        let updater = Updater::with_api_base(
+            Arc::clone(&store),
+            Arc::clone(&syncer),
+            Arc::new(Notify::new()),
+            base_url,
+            0,
+        );
+
+        let st = updater.check_for_update().await.unwrap();
+        assert!(st.has_update);
+        assert_eq!(st.latest_version.as_deref(), Some("9.9.8"));
+
+        let (fname, _len, resp) = updater.open_fpk_download().await.unwrap();
+        assert_eq!(fname, "fngdrivesync-9.9.8-x86.fpk");
+        assert_eq!(resp.bytes().await.unwrap().as_ref(), fake_fpk.as_slice());
 
         srv.abort();
         let _ = fs::remove_dir_all(&base);

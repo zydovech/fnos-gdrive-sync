@@ -537,7 +537,6 @@
 
     const u = s.update || {};
     $("updateAutoInstall").checked = !!u.autoInstall;
-    $("updateGithubToken").value = u.githubToken || "";
   }
 
   function renderUpdateCard() {
@@ -1225,7 +1224,7 @@
       autoInstall: $("updateAutoInstall").checked,
       checkIntervalHours: prev.checkIntervalHours || 24,
       githubRepo: prev.githubRepo || "zydovech/fnos-gdrive-sync",
-      githubToken: $("updateGithubToken").value,
+      githubToken: "",
     };
   }
 
@@ -1600,7 +1599,6 @@
     $("updateAutoInstall").addEventListener("change", () =>
       saveGlobalSettings($("updateAutoInstall").checked ? "已开启空闲自动更新" : "已关闭自动更新")
     );
-    $("btnSaveUpdateToken").addEventListener("click", () => saveGlobalSettings("Token 已保存"));
     $("btnCheckUpdate").addEventListener("click", checkForUpdates);
     $("btnApplyUpdate").addEventListener("click", applyOnlineUpdate);
     $("btnAddFnosFolder").addEventListener("click", () =>
