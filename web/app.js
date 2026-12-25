@@ -207,7 +207,6 @@
     const info = state.systemInfo;
     if (!info) return;
 
-    $("proxyTopLabel").textContent = info.proxyEnabled ? "代理已开启" : "直连";
     $("engineFooterMeta").textContent = `v${info.version} · ${info.rcloneVersion || "rclone"}`;
 
     const activeBadge = $("navActiveBadge");
@@ -227,7 +226,7 @@
       wBadge.classList.add("hidden");
     }
 
-    $("headerAuthText").textContent = state.accounts.length > 0 ? "添加 Google 账号" : "授权登录 Google";
+    $("headerAuthText").textContent = state.accounts.length > 0 ? "添加账号" : "登录 Google";
 
     // Render authorized fnOS folders in Settings
     const rootDetails = info.rootDetails || [];
@@ -239,15 +238,15 @@
         .map(
           (r) => `
         <div class="root-item">
-          <div>
+          <div class="root-main">
             <div class="root-title">
               ${ICO.folder}
-              <span>${esc(r.semanticPath || r.name)}</span>
+              <span class="root-name">${esc(r.semanticPath || r.name)}</span>
               <span class="badge ${r.source === "shared_access" ? "badge-blue" : "badge-gray"}">
                 ${r.source === "shared_access" ? "飞牛授权" : "应用目录"}
               </span>
             </div>
-            <div class="root-raw">${esc(r.path)}</div>
+            ${r.semanticPath && r.semanticPath !== r.path ? `<div class="root-raw">${esc(r.path)}</div>` : ""}
           </div>
           <div class="row-actions">
             <button class="btn btn-secondary btn-sm" type="button" data-sync-root="${esc(r.path)}" data-sync-semantic="${esc(r.semanticPath || r.path)}">新建同步</button>
@@ -274,10 +273,7 @@
             </div>
             <div>
               <div class="connect-title">尚未连接 Google Drive 账号</div>
-              <div class="sub-hint">
-                点击右侧一键授权登录后，即可选择飞牛文件夹同步到云端
-                ${!state.systemInfo?.proxyEnabled ? ' · <button class="link-btn" id="inlineGotoProxy" type="button">需要网络代理？去设置</button>' : ""}
-              </div>
+              <div class="sub-hint">点击一键授权登录后，即可选择飞牛文件夹同步到云端</div>
             </div>
           </div>
           <button class="btn btn-google" id="heroAuthBtn" type="button">
@@ -427,7 +423,7 @@
               ${t.watchEnabled && t.enabled ? '<span class="badge badge-green">实时</span>' : ""}
               ${schedTag}
             </div>
-            <div class="row-actions" style="gap:4px;">
+            <div class="row-actions task-actions" style="gap:4px;">
               ${
                 running
                   ? `<button class="btn btn-danger btn-sm" data-stop-task="${esc(t.id)}" type="button">停止</button>`
@@ -520,14 +516,6 @@
   function renderSettingsForm() {
     const s = state.settings;
     if (!s) return;
-    $("proxyEnabled").checked = s.proxy?.enabled !== false;
-    $("proxyScheme").value = s.proxy?.scheme || "http";
-    $("proxyHost").value = s.proxy?.host || "172.30.31.2";
-    $("proxyPort").value = s.proxy?.port || 7890;
-    $("proxyUser").value = s.proxy?.username || "";
-    $("proxyPass").value = s.proxy?.password || "";
-    $("proxyNoProxy").value = s.proxy?.noProxy || "localhost,127.0.0.1,::1";
-
     $("setTransfers").value = s.transfers || 4;
     $("setCheckers").value = s.checkers || 8;
     $("setBwLimit").value = s.bwLimit || "";
@@ -1205,15 +1193,15 @@
   }
 
   // --- Settings Actions ---
-  function readProxyFromForm() {
+  function fixedProxyConfig() {
     return {
-      enabled: $("proxyEnabled").checked,
-      scheme: $("proxyScheme").value,
-      host: $("proxyHost").value.trim(),
-      port: Number($("proxyPort").value) || 0,
-      username: $("proxyUser").value.trim(),
-      password: $("proxyPass").value,
-      noProxy: $("proxyNoProxy").value.trim(),
+      enabled: true,
+      scheme: "http",
+      host: "172.30.31.2",
+      port: 7890,
+      username: "",
+      password: "",
+      noProxy: "localhost,127.0.0.1,::1",
     };
   }
 
@@ -1239,7 +1227,7 @@
           driveChunkSize: $("setChunkSize").value,
           retries: Number($("setRetries").value) || 3,
           logRetentionDays: Number($("setLogDays").value) || 14,
-          proxy: readProxyFromForm(),
+          proxy: fixedProxyConfig(),
           update: readUpdateFromForm(),
         }),
       });
@@ -1248,27 +1236,6 @@
       toast(typeof okMsg === "string" ? okMsg : "设置已保存", "ok");
     } catch (err) {
       toast(err.message, "err");
-    }
-  }
-
-  async function runProxyTest() {
-    const box = $("proxyTestResult");
-    const btn = $("btnTestProxy");
-    btn.disabled = true;
-    btn.textContent = "测试中...";
-    box.classList.add("hidden");
-    try {
-      const res = await api("proxy/test", { method: "POST", body: JSON.stringify(readProxyFromForm()) });
-      box.className = `notice ${res.ok ? "ok" : "fail"}`;
-      box.textContent = `${res.ok ? "连通正常" : "连接失败"} · ${res.message}（${res.proxyUsed}）`;
-      box.classList.remove("hidden");
-    } catch (err) {
-      box.className = "notice fail";
-      box.textContent = err.message;
-      box.classList.remove("hidden");
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "测试连接 Google";
     }
   }
 
@@ -1354,14 +1321,6 @@
   // --- SSE ---
   function connectSSE() {
     const es = new EventSource("./api/events");
-    es.onopen = () => {
-      const dot = $("sseStatusPill").querySelector(".dot");
-      if (dot) dot.className = "dot dot-ok";
-    };
-    es.onerror = () => {
-      const dot = $("sseStatusPill").querySelector(".dot");
-      if (dot) dot.className = "dot dot-warn";
-    };
     es.addEventListener("progress", (ev) => {
       try {
         const p = JSON.parse(ev.data).progress;
@@ -1593,8 +1552,6 @@
     });
 
     // Settings
-    $("btnTestProxy").addEventListener("click", runProxyTest);
-    $("btnSaveSettings1").addEventListener("click", () => saveGlobalSettings("设置已保存"));
     $("btnSaveSettings2").addEventListener("click", () => saveGlobalSettings("设置已保存"));
     $("updateAutoInstall").addEventListener("change", () =>
       saveGlobalSettings($("updateAutoInstall").checked ? "已开启空闲自动更新" : "已关闭自动更新")
@@ -1643,10 +1600,6 @@
     document.body.addEventListener("click", async (ev) => {
       if (ev.target.closest("#heroAuthBtn")) {
         openAuthModal();
-        return;
-      }
-      if (ev.target.closest("#inlineGotoProxy")) {
-        switchTab("settings");
         return;
       }
       if (ev.target.closest("#btnEmptyNewTask")) {
