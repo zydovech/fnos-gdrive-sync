@@ -2,15 +2,17 @@
 set -u
 
 APPNAME="${TRIM_APPNAME:-fngdrivesync}"
-BIN_PATH="${TRIM_APPDEST}/bin/fngdrivesync"
+BUNDLED_BIN="${TRIM_APPDEST}/bin/fngdrivesync"
 RCLONE_PATH="${TRIM_APPDEST}/bin/rclone"
 DATA_DIR="${TRIM_PKGVAR}"
+UPDATES_DIR="${DATA_DIR}/updates"
+UPDATED_BIN="${UPDATES_DIR}/fngdrivesync"
 LOG_FILE="${DATA_DIR}/service.log"
 PID_FILE="${DATA_DIR}/app.pid"
 SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 GATEWAY_PREFIX="/app/fngdrivesync"
 
-mkdir -p "$DATA_DIR" 2>/dev/null || true
+mkdir -p "$DATA_DIR" "$UPDATES_DIR" 2>/dev/null || true
 
 log_msg() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"
@@ -38,33 +40,56 @@ status_app() {
   return 1
 }
 
-start_app() {
-  if status_app; then
-    log_msg "$APPNAME is already running."
-    return 0
-  fi
+extract_bin_version() {
+  local bin="$1"
+  [ -x "$bin" ] || return 1
+  local out ver
+  out="$("$bin" --version 2>/dev/null | head -n 1)" || return 1
+  ver="$(printf '%s\n' "$out" | awk '{print $2}' | sed 's/^[vV]//')"
+  case "$ver" in
+    [0-9]*.[0-9]*)
+      printf '%s\n' "$ver"
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
 
-  if [ ! -x "$BIN_PATH" ]; then
-    echo "启动失败：缺少主程序 ${BIN_PATH}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
-    log_msg "ERROR: binary not executable: $BIN_PATH"
-    return 1
-  fi
+version_gt() {
+  local a="$1" b="$2"
+  [ -n "$a" ] && [ -n "$b" ] && [ "$a" != "$b" ] || return 1
+  [ "$(printf '%s\n%s\n' "$a" "$b" | sort -V | tail -n 1)" = "$a" ]
+}
 
-  if [ ! -x "$RCLONE_PATH" ]; then
-    echo "启动失败：缺少内置 rclone 引擎 ${RCLONE_PATH}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
-    log_msg "ERROR: rclone not executable: $RCLONE_PATH"
-    return 1
+select_launch_binary() {
+  if [ -x "$UPDATED_BIN" ]; then
+    local bundled_ver updated_ver
+    bundled_ver="$(extract_bin_version "$BUNDLED_BIN" || echo "0.0.0")"
+    updated_ver="$(extract_bin_version "$UPDATED_BIN" || true)"
+    if [ -n "$updated_ver" ] && version_gt "$updated_ver" "$bundled_ver"; then
+      log_msg "Using hot-updated binary $UPDATED_BIN (v$updated_ver > bundled v$bundled_ver)."
+      printf '%s\n' "$UPDATED_BIN"
+      return 0
+    fi
+    log_msg "Ignoring stale/invalid hot-updated binary (updated=${updated_ver:-invalid}, bundled=${bundled_ver}); using bundled binary."
+    rm -f "$UPDATED_BIN" 2>/dev/null || true
   fi
+  printf '%s\n' "$BUNDLED_BIN"
+}
 
+launch_and_wait() {
+  local bin_to_run="$1"
   rm -f "$SOCKET_PATH" 2>/dev/null || true
-  log_msg "Starting $APPNAME (socket=$SOCKET_PATH, data=$DATA_DIR)..."
+  log_msg "Starting $APPNAME (bin=$bin_to_run, socket=$SOCKET_PATH, data=$DATA_DIR)..."
 
   RUST_LOG="${RUST_LOG:-info}" \
   TRIM_PKGVAR="$DATA_DIR" \
   TRIM_API_TOKEN="${TRIM_API_TOKEN:-}" \
   TRIM_DATA_ACCESSIBLE_PATHS="${TRIM_DATA_ACCESSIBLE_PATHS:-}" \
   TRIM_DATA_SHARE_PATHS="${TRIM_DATA_SHARE_PATHS:-}" \
-  "$BIN_PATH" \
+  "$bin_to_run" \
     --data-dir "$DATA_DIR" \
     --rclone-bin "$RCLONE_PATH" \
     --socket "$SOCKET_PATH" \
@@ -78,8 +103,7 @@ start_app() {
   local waited=0
   while [ "$waited" -lt 25 ]; do
     if ! is_running "$pid"; then
-      echo "启动失败：服务进程异常退出，请查看日志 ${LOG_FILE}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
-      log_msg "ERROR: process $pid exited prematurely."
+      log_msg "ERROR: process $pid ($bin_to_run) exited prematurely."
       rm -f "$PID_FILE" "$SOCKET_PATH"
       return 1
     fi
@@ -91,10 +115,48 @@ start_app() {
     waited=$((waited + 1))
   done
 
-  echo "启动超时：未能创建统一网关通信套接字 ${SOCKET_PATH}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
-  log_msg "ERROR: timed out waiting for socket $SOCKET_PATH."
+  log_msg "ERROR: timed out waiting for socket $SOCKET_PATH ($bin_to_run)."
   kill -TERM "$pid" 2>/dev/null || true
   rm -f "$PID_FILE" "$SOCKET_PATH"
+  return 1
+}
+
+start_app() {
+  if status_app; then
+    log_msg "$APPNAME is already running."
+    return 0
+  fi
+
+  if [ ! -x "$BUNDLED_BIN" ]; then
+    echo "启动失败：缺少主程序 ${BUNDLED_BIN}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    log_msg "ERROR: binary not executable: $BUNDLED_BIN"
+    return 1
+  fi
+
+  if [ ! -x "$RCLONE_PATH" ]; then
+    echo "启动失败：缺少内置 rclone 引擎 ${RCLONE_PATH}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    log_msg "ERROR: rclone not executable: $RCLONE_PATH"
+    return 1
+  fi
+
+  local chosen_bin
+  chosen_bin="$(select_launch_binary)"
+
+  if launch_and_wait "$chosen_bin"; then
+    return 0
+  fi
+
+  # Automatic safety rollback if a hot-updated binary fails to start cleanly.
+  if [ "$chosen_bin" = "$UPDATED_BIN" ]; then
+    log_msg "Hot-updated binary failed to start; rolling back to bundled binary $BUNDLED_BIN."
+    mv -f "$UPDATED_BIN" "${UPDATED_BIN}.failed" 2>/dev/null || rm -f "$UPDATED_BIN" 2>/dev/null || true
+    if launch_and_wait "$BUNDLED_BIN"; then
+      log_msg "Rollback to bundled binary succeeded."
+      return 0
+    fi
+  fi
+
+  echo "启动失败：服务未能就绪，请查看日志 ${LOG_FILE}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
   return 1
 }
 

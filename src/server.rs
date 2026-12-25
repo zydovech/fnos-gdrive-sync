@@ -36,6 +36,7 @@ use crate::rclone::{
 use crate::scheduler::{Scheduler, parse_cron_expr, preview_cron_next};
 use crate::store::{Store, atomic_write_file, new_short_id};
 use crate::syncer::SyncManager;
+use crate::updater::Updater;
 use crate::watcher::FileWatcher;
 
 #[derive(RustEmbed)]
@@ -60,6 +61,7 @@ pub struct AppState {
     pub syncer: Arc<SyncManager>,
     pub scheduler: Arc<Scheduler>,
     pub watcher: Arc<FileWatcher>,
+    pub updater: Arc<Updater>,
     pub oauth_sessions: Mutex<HashMap<String, PendingOAuthSession>>,
     pub gateway_prefix: String,
     pub rclone_version: String,
@@ -79,6 +81,10 @@ pub fn build_router(state: Arc<AppState>, require_gateway_admin: bool) -> Router
         .route("/api/fnos/folders", delete(api_fnos_delete_folder))
         .route("/api/settings", get(api_get_settings).put(api_save_settings))
         .route("/api/proxy/test", post(api_proxy_test))
+        .route("/api/update/status", get(api_update_status))
+        .route("/api/update/check", post(api_update_check))
+        .route("/api/update/apply", post(api_update_apply))
+        .route("/api/update/download-fpk", get(api_update_download_fpk))
         .route("/api/accounts", get(api_list_accounts))
         .route("/api/oauth/start", post(api_oauth_start))
         .route("/api/oauth/callback", get(api_oauth_callback))
@@ -256,6 +262,7 @@ async fn api_system_info(
         "taskCount": state.store.list_tasks().len(),
         "proxyEnabled": settings.proxy.enabled,
         "proxyMasked": settings.proxy.masked_url(),
+        "updateStatus": state.updater.status(),
         "excludePresets": BUILTIN_EXCLUDE_PRESETS,
     }))
 }
@@ -451,6 +458,73 @@ async fn api_proxy_test(
     }
     let result = test_proxy(&proxy_cfg).await;
     Json(result)
+}
+
+// --- Software Auto-Update ---
+
+async fn api_update_status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    Json(state.updater.status())
+}
+
+async fn api_update_check(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    match state.updater.check_for_update().await {
+        Ok(status) => Ok(Json(json!(status))),
+        Err(err) => Err(err_resp(StatusCode::BAD_GATEWAY, err.to_string())),
+    }
+}
+
+async fn api_update_apply(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    match state.updater.apply_update(true).await {
+        Ok(status) => Ok(Json(json!({
+            "ok": true,
+            "restarting": true,
+            "status": status
+        }))),
+        Err(err) => Err(err_resp(StatusCode::BAD_REQUEST, err.to_string())),
+    }
+}
+
+async fn api_update_download_fpk(
+    State(state): State<Arc<AppState>>,
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    let (raw_name, content_len, resp) = state
+        .updater
+        .open_fpk_download()
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_GATEWAY, e.to_string()))?;
+
+    let safe_name: String = raw_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        .collect();
+    let filename = if safe_name.ends_with(".fpk") {
+        safe_name
+    } else {
+        format!("{APP_NAME}-latest.fpk")
+    };
+
+    let stream = resp
+        .bytes_stream()
+        .map(|chunk| chunk.map_err(std::io::Error::other));
+
+    let mut builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{filename}\""),
+        )
+        .header(header::CACHE_CONTROL, "no-store");
+
+    if let Some(len) = content_len {
+        builder = builder.header(header::CONTENT_LENGTH, len.to_string());
+    }
+
+    Ok(builder.body(Body::from_stream(stream)).unwrap())
 }
 
 // --- Google Drive Accounts ---

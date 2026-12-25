@@ -3,6 +3,8 @@
     tab: "sync",
     systemInfo: null,
     settings: null,
+    updateStatus: null,
+    waitingRestart: false,
     accounts: [],
     tasks: [],
     runs: [],
@@ -135,6 +137,7 @@
       ]);
       state.systemInfo = info;
       state.settings = settings;
+      state.updateStatus = info.updateStatus || state.updateStatus;
       state.accounts = accRes.accounts || [];
       state.tasks = taskRes.tasks || [];
       state.runs = runRes.runs || [];
@@ -156,6 +159,7 @@
         api("runs?limit=50"),
       ]);
       state.systemInfo = info;
+      state.updateStatus = info.updateStatus || state.updateStatus;
       state.accounts = accRes.accounts || [];
       state.tasks = taskRes.tasks || [];
       state.runs = runRes.runs || [];
@@ -170,6 +174,7 @@
     renderTasks();
     renderRuns();
     renderSettingsForm();
+    renderUpdateCard();
     renderExcludePresetCheckboxes();
   }
 
@@ -503,6 +508,89 @@
     $("setChunkSize").value = s.driveChunkSize || "32M";
     $("setRetries").value = s.retries || 3;
     $("setLogDays").value = s.logRetentionDays || 14;
+
+    const u = s.update || {};
+    $("updateCheckEnabled").checked = u.checkEnabled !== false;
+    $("updateAutoInstall").checked = !!u.autoInstall;
+    $("updateGithubRepo").value = u.githubRepo || "zydovech/fnos-gdrive-sync";
+    $("updateIntervalHours").value = u.checkIntervalHours || 24;
+    $("updateGithubToken").value = u.githubToken || "";
+  }
+
+  function renderUpdateCard() {
+    const u = state.updateStatus || state.systemInfo?.updateStatus;
+    const dot = $("navUpdateDot");
+    if (!u) {
+      if (dot) dot.classList.add("hidden");
+      return;
+    }
+
+    if (dot) dot.classList.toggle("hidden", !u.hasUpdate);
+
+    const kindLabel = u.runningBinary === "updated" ? "热更新版" : "内置版";
+    $("updateCurrentVerBadge").textContent = `v${u.currentVersion} · ${kindLabel}`;
+    $("updateCurrentVerBadge").className = `badge ${u.hasUpdate ? "badge-blue" : "badge-gray"}`;
+
+    const box = $("updateStatusBox");
+    box.className = "update-status-box";
+    if (u.state === "error") box.classList.add("is-error");
+    else if (u.hasUpdate) box.classList.add("has-update");
+
+    $("updateStatusMsg").textContent = u.message || "尚未检查更新";
+    $("updateLastChecked").textContent = u.lastCheckedAt
+      ? `上次检查：${formatTime(u.lastCheckedAt)}`
+      : "";
+
+    const busy = ["checking", "downloading", "verifying", "restarting"].includes(u.state);
+    const showProg = ["downloading", "verifying", "restarting"].includes(u.state);
+    $("updateProgressWrap").classList.toggle("hidden", !showProg);
+    if (showProg) {
+      const pct = Math.min(100, Math.max(0, Number(u.progressPercent || 0)));
+      $("updateProgressBar").style.width = `${pct}%`;
+      if (u.state === "downloading" && u.totalBytes > 0) {
+        $("updateProgressMeta").textContent = `${formatBytes(u.downloadedBytes)} / ${formatBytes(u.totalBytes)} (${pct}%)`;
+      } else {
+        $("updateProgressMeta").textContent = u.message || "";
+      }
+    }
+
+    const notesFold = $("updateNotesFold");
+    if (u.releaseNotes) {
+      $("updateNotesSummary").textContent = `查看 ${u.releaseName || `v${u.latestVersion || ""}`} 更新日志`;
+      $("updateNotesPre").textContent = u.releaseNotes;
+      notesFold.classList.remove("hidden");
+    } else {
+      notesFold.classList.add("hidden");
+    }
+
+    const btnCheck = $("btnCheckUpdate");
+    const btnApply = $("btnApplyUpdate");
+    const btnFpk = $("btnDownloadFpk");
+    const relLink = $("updateReleaseLink");
+
+    btnCheck.disabled = busy;
+    btnCheck.textContent = u.state === "checking" ? "检查中..." : "检查更新";
+
+    btnApply.classList.toggle("hidden", !(u.hasUpdate && u.canSelfUpdate));
+    btnApply.disabled = busy;
+    if (u.state === "downloading") btnApply.textContent = `下载中 ${u.progressPercent || 0}%`;
+    else if (u.state === "verifying") btnApply.textContent = "校验中...";
+    else if (u.state === "restarting") btnApply.textContent = "正在重启...";
+    else btnApply.textContent = u.latestVersion ? `立即在线更新至 v${u.latestVersion}` : "立即在线更新";
+
+    btnFpk.classList.toggle("hidden", !u.fpkAssetName);
+    btnFpk.disabled = busy;
+    if (u.fpkAssetName) {
+      const sizeStr = u.fpkAssetSize ? ` (${formatBytes(u.fpkAssetSize)})` : "";
+      btnFpk.textContent = `下载 .fpk${sizeStr}`;
+    }
+
+    if (u.releaseUrl) {
+      relLink.href = u.releaseUrl;
+      relLink.classList.remove("hidden");
+    } else {
+      relLink.classList.add("hidden");
+    }
   }
 
   function renderExcludePresetCheckboxes(selected = ["nas_system", "macos_windows", "temp_files"]) {
@@ -934,6 +1022,16 @@
     };
   }
 
+  function readUpdateFromForm() {
+    return {
+      checkEnabled: $("updateCheckEnabled").checked,
+      autoInstall: $("updateAutoInstall").checked,
+      checkIntervalHours: Number($("updateIntervalHours").value) || 24,
+      githubRepo: $("updateGithubRepo").value.trim() || "zydovech/fnos-gdrive-sync",
+      githubToken: $("updateGithubToken").value,
+    };
+  }
+
   async function saveGlobalSettings() {
     try {
       state.settings = await api("settings", {
@@ -946,6 +1044,7 @@
           retries: Number($("setRetries").value) || 3,
           logRetentionDays: Number($("setLogDays").value) || 14,
           proxy: readProxyFromForm(),
+          update: readUpdateFromForm(),
         }),
       });
       renderSettingsForm();
@@ -974,6 +1073,85 @@
     } finally {
       btn.disabled = false;
       btn.textContent = "测试连接 Google";
+    }
+  }
+
+  async function checkForUpdates() {
+    const btn = $("btnCheckUpdate");
+    btn.disabled = true;
+    btn.textContent = "检查中...";
+    try {
+      state.updateStatus = await api("update/check", { method: "POST" });
+      renderUpdateCard();
+      toast(state.updateStatus.message || "更新检查完成", state.updateStatus.hasUpdate ? "ok" : "");
+    } catch (err) {
+      try {
+        state.updateStatus = await api("update/status");
+        renderUpdateCard();
+      } catch (_) {}
+      toast(err.message, "err");
+    } finally {
+      renderUpdateCard();
+    }
+  }
+
+  function waitForRestartAndReload(targetVersion) {
+    if (state.waitingRestart) return;
+    state.waitingRestart = true;
+    const prevVersion = state.systemInfo?.version || "";
+    let attempts = 0;
+    let sawDisconnect = false;
+
+    const timer = setInterval(async () => {
+      attempts++;
+      if (attempts > 30) {
+        clearInterval(timer);
+        state.waitingRestart = false;
+        toast("服务重启耗时较长，请手动刷新页面查看", "err");
+        return;
+      }
+      try {
+        const info = await api("system/info");
+        if (
+          info &&
+          ((targetVersion && info.version === targetVersion) ||
+            (prevVersion && info.version !== prevVersion) ||
+            (sawDisconnect && attempts >= 2))
+        ) {
+          clearInterval(timer);
+          toast(`已平滑更新至 v${info.version}，正在刷新界面...`, "ok");
+          setTimeout(() => window.location.reload(), 600);
+        }
+      } catch (_) {
+        sawDisconnect = true;
+      }
+    }, 1200);
+  }
+
+  async function applyOnlineUpdate() {
+    const u = state.updateStatus || state.systemInfo?.updateStatus;
+    const target = u?.latestVersion || "";
+    if (
+      !window.confirm(
+        `确定立即在线热更新至 v${target}？\n\n程序将自动完成 SHA256 与自检校验，并在原地平滑重启（约 2 秒，PID 不变）。`
+      )
+    ) {
+      return;
+    }
+    try {
+      const res = await api("update/apply", { method: "POST" });
+      if (res.status) {
+        state.updateStatus = res.status;
+        renderUpdateCard();
+      }
+      toast("新版本校验通过，正在原地重启...", "ok");
+      waitForRestartAndReload(target);
+    } catch (err) {
+      try {
+        state.updateStatus = await api("update/status");
+        renderUpdateCard();
+      } catch (_) {}
+      toast(err.message, "err");
     }
   }
 
@@ -1015,6 +1193,18 @@
       try {
         const msg = JSON.parse(ev.data).message;
         if (msg) $("watcherTicker").textContent = msg;
+      } catch (_) {}
+    });
+    es.addEventListener("update_status", (ev) => {
+      try {
+        const raw = JSON.parse(ev.data).message;
+        if (raw) {
+          state.updateStatus = JSON.parse(raw);
+          renderUpdateCard();
+          if (state.updateStatus.state === "restarting") {
+            waitForRestartAndReload(state.updateStatus.latestVersion || "");
+          }
+        }
       } catch (_) {}
     });
     es.addEventListener("state_changed", () => refreshDynamic());
@@ -1177,6 +1367,12 @@
     $("btnTestProxy").addEventListener("click", runProxyTest);
     $("btnSaveSettings1").addEventListener("click", saveGlobalSettings);
     $("btnSaveSettings2").addEventListener("click", saveGlobalSettings);
+    $("btnSaveSettings3").addEventListener("click", saveGlobalSettings);
+    $("btnCheckUpdate").addEventListener("click", checkForUpdates);
+    $("btnApplyUpdate").addEventListener("click", applyOnlineUpdate);
+    $("btnDownloadFpk").addEventListener("click", () => {
+      window.location.href = "./api/update/download-fpk";
+    });
     $("btnAddFnosFolder").addEventListener("click", () =>
       pickFnosNativeFolder({ fallbackToLocalPicker: false })
     );

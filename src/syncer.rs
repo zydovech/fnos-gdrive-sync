@@ -68,6 +68,15 @@ impl SyncManager {
         });
     }
 
+    pub fn broadcast_update_status(&self, json_payload: String) {
+        let _ = self.events_tx.send(SseEventPayload {
+            kind: "update_status".to_string(),
+            progress: None,
+            run: None,
+            message: Some(json_payload),
+        });
+    }
+
     pub fn active_progress(&self) -> Vec<LiveProgress> {
         self.active
             .lock()

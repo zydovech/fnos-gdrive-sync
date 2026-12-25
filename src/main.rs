@@ -5,15 +5,18 @@ mod scheduler;
 mod server;
 mod store;
 mod syncer;
+mod updater;
 mod watcher;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::net::{TcpListener, UnixListener};
+use tokio::sync::{Notify, watch};
 use tracing::{error, info, warn};
 
 use crate::fnos_api::FnosOpenApiClient;
@@ -23,6 +26,7 @@ use crate::scheduler::Scheduler;
 use crate::server::{AppState, build_router};
 use crate::store::Store;
 use crate::syncer::SyncManager;
+use crate::updater::Updater;
 use crate::watcher::FileWatcher;
 
 #[derive(Parser, Debug)]
@@ -73,8 +77,7 @@ fn split_colon_paths(raw: &str) -> Vec<String> {
         .collect()
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -88,6 +91,24 @@ async fn main() -> Result<()> {
         bail!("必须至少指定 --socket 或 --http 监听地址之一");
     }
 
+    // Run Tokio in an inner scope so the runtime and all sockets/threads drop cleanly
+    // before calling `exec()` for an in-place hot update restart.
+    let restart_target = {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .context("初始化异步运行时失败")?;
+        rt.block_on(run_service(cli))?
+    };
+
+    if let Some(new_bin) = restart_target {
+        exec_replacement(&new_bin)?;
+    }
+
+    Ok(())
+}
+
+async fn run_service(cli: Cli) -> Result<Option<PathBuf>> {
     let opts = RuntimeOptions {
         data_dir: cli.data_dir,
         rclone_bin: cli.rclone_bin,
@@ -122,8 +143,19 @@ async fn main() -> Result<()> {
         }
     };
 
+    let restart_notify = Arc::new(Notify::new());
+    let syncer = SyncManager::new(Arc::clone(&store), rclone.clone());
+    let scheduler = Scheduler::new(Arc::clone(&store), Arc::clone(&syncer));
+    let watcher = FileWatcher::new(Arc::clone(&store), Arc::clone(&syncer));
+    let updater = Updater::new(
+        Arc::clone(&store),
+        Arc::clone(&syncer),
+        Arc::clone(&restart_notify),
+    );
+
     info!(
         version = APP_VERSION,
+        running_binary = %updater.status().running_binary,
         rclone = %rclone_version,
         data_dir = %store.data_dir().display(),
         fnos_open_api = fnos_api.is_available(),
@@ -131,12 +163,9 @@ async fn main() -> Result<()> {
         "Starting fngdrivesync service"
     );
 
-    let syncer = SyncManager::new(Arc::clone(&store), rclone.clone());
-    let scheduler = Scheduler::new(Arc::clone(&store), Arc::clone(&syncer));
-    let watcher = FileWatcher::new(Arc::clone(&store), Arc::clone(&syncer));
-
     scheduler.start();
     watcher.reload();
+    updater.start();
 
     let state = Arc::new(AppState {
         store: Arc::clone(&store),
@@ -145,12 +174,14 @@ async fn main() -> Result<()> {
         syncer: Arc::clone(&syncer),
         scheduler: Arc::clone(&scheduler),
         watcher: Arc::clone(&watcher),
+        updater: Arc::clone(&updater),
         oauth_sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
         gateway_prefix: opts.gateway_prefix.clone(),
         rclone_version,
         dev_mode: opts.dev_mode,
     });
 
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let mut handles = Vec::new();
     let socket_cleanup_path = opts.socket_path.clone();
 
@@ -169,8 +200,12 @@ async fn main() -> Result<()> {
         info!(socket = %sock_path, prefix = %opts.gateway_prefix, "Listening on fnOS Unified Gateway socket");
 
         let router = build_router(Arc::clone(&state), !opts.dev_mode);
+        let mut rx = shutdown_rx.clone();
         handles.push(tokio::spawn(async move {
-            if let Err(err) = axum::serve(listener, router).await {
+            let server = axum::serve(listener, router).with_graceful_shutdown(async move {
+                let _ = rx.changed().await;
+            });
+            if let Err(err) = server.await {
                 error!(%err, "Unix socket server error");
             }
         }));
@@ -183,28 +218,72 @@ async fn main() -> Result<()> {
         info!(addr = %http_addr, "Listening on HTTP address");
 
         let router = build_router(Arc::clone(&state), false);
+        let mut rx = shutdown_rx.clone();
         handles.push(tokio::spawn(async move {
-            if let Err(err) = axum::serve(listener, router).await {
+            let server = axum::serve(listener, router).with_graceful_shutdown(async move {
+                let _ = rx.changed().await;
+            });
+            if let Err(err) = server.await {
                 error!(%err, "HTTP server error");
             }
         }));
     }
 
-    wait_for_shutdown_signal().await;
-    info!("Shutdown signal received, stopping background workers...");
+    let restart_target = tokio::select! {
+        _ = wait_for_shutdown_signal() => {
+            info!("Shutdown signal received, stopping background workers...");
+            None
+        }
+        _ = restart_notify.notified() => {
+            info!("Hot-update restart triggered, draining servers before exec...");
+            updater.take_restart_target()
+        }
+    };
 
+    updater.stop();
     scheduler.stop();
     watcher.stop();
     syncer.stop_all_syncs();
 
+    let _ = shutdown_tx.send(true);
+    let _ = tokio::time::timeout(Duration::from_millis(800), async {
+        for h in &mut handles {
+            let _ = h.await;
+        }
+    })
+    .await;
     for h in handles {
         h.abort();
     }
+
     if let Some(sock) = socket_cleanup_path {
         let _ = fs::remove_file(sock);
     }
-    info!("fngdrivesync exited cleanly");
-    Ok(())
+
+    if restart_target.is_none() {
+        info!("fngdrivesync exited cleanly");
+    }
+    Ok(restart_target)
+}
+
+#[cfg(unix)]
+fn exec_replacement(new_bin: &Path) -> Result<()> {
+    use std::os::unix::process::CommandExt;
+
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    info!(bin = %new_bin.display(), "Executing updated binary in-place (preserving PID)");
+    let err = std::process::Command::new(new_bin).args(&args).exec();
+    error!(%err, bin = %new_bin.display(), "Failed to exec updated binary; falling back to current executable");
+    if let Ok(cur) = std::env::current_exe() {
+        let fallback_err = std::process::Command::new(&cur).args(&args).exec();
+        bail!("原地重启与回退均失败: {err}; fallback={fallback_err}");
+    }
+    bail!("原地重启失败: {err}")
+}
+
+#[cfg(not(unix))]
+fn exec_replacement(_new_bin: &Path) -> Result<()> {
+    bail!("当前平台不支持原地 exec 重启")
 }
 
 async fn wait_for_shutdown_signal() {

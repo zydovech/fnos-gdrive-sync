@@ -20,16 +20,21 @@
   - 内置 NAS / macOS / Windows / 临时文件 / 开发缓存排除预设 + 自定义 glob 规则
   - `--dry-run` 试运行预览 + SSE 实时传输进度条、速度、ETA 与完整日志查看下载
 
+- **软件自动更新（无需 root）**：
+  - 支持在「设置 → 软件更新」定时检查 GitHub Releases、开启**空闲自动热更新**或手动一键在线升级；
+  - 每次更新均经过 `SHA256SUMS` 哈希校验 + ELF64 x86_64 架构校验 + `--version` 自检，原子替换后通过 `exec` 原地重启（保持 PID 不变），启动异常自动回退内置版本；
+  - 同时支持私有仓库只读 Token（`Contents: Read`）、应用内经代理下载最新 `.fpk`，以及可选的 NAS 定时脚本 [`scripts/fnos-auto-update.sh`](scripts/fnos-auto-update.sh)（调用 `appcenter-cli install-fpk` 完成完整包级自动升级）。
+
 ---
 
 ## 安装到飞牛 fnOS（x86_64）
 
-1. 获取打包好的 `dist/fngdrivesync-1.0.0-x86.fpk` 文件并上传到你的电脑或 NAS。
+1. 从 GitHub Releases 获取最新的 `fngdrivesync-<version>-x86.fpk` 文件并下载到电脑或 NAS。
 2. 登录飞牛 fnOS 桌面，打开 **「应用中心」**。
-3. 点击右上角 **「手动安装」**（或 **「设置 → 手动安装应用」**），选择 `fngdrivesync-1.0.0-x86.fpk` 并确认安装。
+3. 点击右上角 **「手动安装」**（或 **「设置 → 手动安装应用」**），选择 `.fpk` 安装包并确认安装。
 4. 点击飞牛桌面上的 **「Google Drive 同步」** 图标打开中文 Web 管理面板。
 5. **在应用内直接选择飞牛文件夹（无需重启）**：
-   - 在 **「新建同步任务」** 或 **「代理与全局设置 → 飞牛已授权同步文件夹」** 中点击 **「从飞牛选择」**，应用会直接调起飞牛系统原生文件夹选择器（支持「我的文件 / 他人共享 / 外接存储 / 远程挂载 / 我的收藏 / 团队空间」），选择确认后立即写入 ACL 授权并自动回填，无需离开应用或重启。
+   - 在 **「新建同步任务」** 或 **「设置 → 飞牛已授权文件夹」** 中点击 **「+ 从飞牛选择」**，应用会直接调起飞牛系统原生文件夹选择器，选择确认后立即写入 ACL 授权并自动回填，无需离开应用或重启。
    - 如需同步某个已授权文件夹下的特定子目录，点击 **「浏览子目录」** 即可逐级浏览或新建文件夹。
    - *兼容旧版 fnOS (< 1.2.0401)*：也可在 **「应用中心 → Google Drive 同步 → 应用设置 → 文件夹权限」** 中勾选共享目录后重启应用；安装时亦默认提供 `fngdrivesync/sync` 共享目录。
 
@@ -39,9 +44,10 @@
 
 ## 首次使用配置流程
 
-1. **配置网络代理（如需要）**：进入 **「代理与全局设置」**，开启代理并填入局域网代理地址（如 `http://192.168.1.2:7890` 或 `socks5h://...`），点击 **「测试连接 Google API」** 确认返回绿色延迟后保存。
-2. **绑定 Google Drive 账号**：进入 **「Google Drive 账号」**，按界面 4 步提示完成 OAuth 授权（或导入 `rclone authorize "drive"` 令牌），点击 **「测试连接」** 查看云盘剩余容量。
-3. **创建同步任务**：进入 **「同步任务」 → 「新建同步任务」**，选择飞牛本地授权目录、云端账号与目标目录、同步模式（推荐初次使用 `增量备份 copy`）、定时计划或实时监控，并可先点击 **「试运行」** 预览文件清单后再正式同步。
+1. **配置网络代理（如需要）**：若飞牛 NAS 已通过 Mihomo/Clash 旁路由开启 TUN 透明代理，直接保持「关闭（直连）」并点击 **「测试连接 Google」** 验证即可；否则开启代理填入 `127.0.0.1:7890` 等地址保存。
+2. **绑定 Google Drive 账号**：点击右上角 **「授权登录 Google」**，按界面提示完成一键弹窗 OAuth 授权（或导入 `rclone authorize "drive"` 令牌）。建议在 Google Cloud 控制台将 OAuth 同意屏幕发布为「生产环境（Publish App）」以免测试态 7 天后过期。
+3. **创建同步任务**：点击 **「+ 新建任务」**，选择飞牛文件夹与云端目录、同步模式（推荐初次使用 `增量备份 copy`）、定时计划或实时监控，并可先点击 **「试运行」** 预览文件清单后再正式同步。
+4. **开启软件自动更新（可选）**：进入 **「设置 → 软件更新」**，若仓库保持私有，在「更新源与私有仓库配置」中填入只读 Fine-grained Token（`Contents: Read`），勾选「发现新版本且空闲时自动热更新」并保存。
 
 ---
 
@@ -54,14 +60,24 @@
 - Python 3（用于生成图标 PNG）
 - `tools/rclone`（Linux amd64 二进制）与 `tools/fnpack`（飞牛官方打包工具）
 
-### 一键重新打包 `.fpk`
+### 一键重新打包 `.fpk` 与热更新二进制
 
 ```bash
 chmod +x scripts/build-fpk.sh
 ./scripts/build-fpk.sh
 ```
 
-构建产物输出至 `dist/fngdrivesync-1.0.0-x86.fpk` 及 `dist/SHA256SUMS`。
+构建产物输出至 `dist/fngdrivesync-<version>-x86.fpk`、`dist/fngdrivesync-<version>-linux-x86_64` 及 `dist/SHA256SUMS`。
+
+### 可选：NAS 侧完整 `.fpk` 定时自动升级（Cron）
+
+如希望连同飞牛应用中心版本号与 `manifest` 元数据一并自动升级，可在飞牛 SSH 中配合 [`scripts/fnos-auto-update.sh`](scripts/fnos-auto-update.sh) 添加每日定时任务：
+
+```bash
+chmod +x /vol1/scripts/fnos-auto-update.sh
+# 示例：每天凌晨 4 点检测并调用 appcenter-cli install-fpk 原地无损升级
+# 0 4 * * * GITHUB_TOKEN="github_pat_xxx" /vol1/scripts/fnos-auto-update.sh >> /var/log/fngdrivesync-update.log 2>&1
+```
 
 ### 本地独立调试运行（开发机）
 

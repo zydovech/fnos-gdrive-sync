@@ -9,7 +9,10 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::RwLock;
 use uuid::Uuid;
 
-use crate::models::{APP_NAME, DriveQuota, GlobalSettings, RemoteAccount, RunRecord, RuntimeOptions, SyncTask};
+use crate::models::{
+    APP_NAME, DEFAULT_GITHUB_REPO, DriveQuota, GlobalSettings, RemoteAccount, RunRecord,
+    RuntimeOptions, SyncTask,
+};
 
 const MAX_HISTORY_RECORDS: usize = 200;
 
@@ -31,6 +34,7 @@ pub struct Store {
     rclone_conf: PathBuf,
     sa_dir: PathBuf,
     logs_dir: PathBuf,
+    updates_dir: PathBuf,
     static_roots: RwLock<Vec<PathBuf>>,
     dynamic_roots: RwLock<Vec<PathBuf>>,
     state: RwLock<PersistedState>,
@@ -42,8 +46,9 @@ impl Store {
         let data_dir = PathBuf::from(&opts.data_dir);
         let sa_dir = data_dir.join("sa");
         let logs_dir = data_dir.join("logs");
+        let updates_dir = data_dir.join("updates");
 
-        for dir in [&data_dir, &sa_dir, &logs_dir] {
+        for dir in [&data_dir, &sa_dir, &logs_dir, &updates_dir] {
             fs::create_dir_all(dir)
                 .with_context(|| format!("创建数据目录失败: {}", dir.display()))?;
             let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
@@ -55,6 +60,7 @@ impl Store {
             rclone_conf: data_dir.join("rclone.conf"),
             sa_dir,
             logs_dir,
+            updates_dir,
             data_dir,
             static_roots: RwLock::new(Vec::new()),
             dynamic_roots: RwLock::new(Vec::new()),
@@ -144,6 +150,9 @@ impl Store {
     }
     pub fn logs_dir(&self) -> &Path {
         &self.logs_dir
+    }
+    pub fn updates_dir(&self) -> &Path {
+        &self.updates_dir
     }
 
     fn merged_root_paths(&self) -> Vec<PathBuf> {
@@ -346,6 +355,16 @@ impl Store {
             }
             if next.proxy.password == "__KEEP__" {
                 next.proxy.password = st.settings.proxy.password.clone();
+            }
+            next.update.check_interval_hours = next.update.check_interval_hours.clamp(1, 168);
+            next.update.github_repo = next.update.github_repo.trim().to_string();
+            if next.update.github_repo.is_empty() {
+                next.update.github_repo = DEFAULT_GITHUB_REPO.to_string();
+            }
+            if next.update.github_token == "__KEEP__" {
+                next.update.github_token = st.settings.update.github_token.clone();
+            } else {
+                next.update.github_token = next.update.github_token.trim().to_string();
             }
             st.settings = next.clone();
             st.clone()

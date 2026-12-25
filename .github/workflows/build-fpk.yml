@@ -74,6 +74,7 @@ jobs:
           name: fngdrivesync-fpk-x86
           path: |
             dist/*.fpk
+            dist/fngdrivesync-*-linux-x86_64
             dist/SHA256SUMS
 
       - name: Publish GitHub Release on version tag
@@ -82,5 +83,6 @@ jobs:
         with:
           files: |
             dist/*.fpk
+            dist/fngdrivesync-*-linux-x86_64
             dist/SHA256SUMS
           generate_release_notes: true

@@ -1,7 +1,7 @@
 appname=fngdrivesync
-version=1.0.1
+version=1.1.0
 display_name=Google Drive 同步
-desc=基于 Rust 与 rclone 引擎打造的飞牛 fnOS 原生 Google Drive 同步应用。支持在应用内直接调起飞牛原生文件夹选择器授权任意 NAS 文件夹，支持单向增量备份与完全镜像、HTTP/SOCKS5 代理、Cron/间隔定时调度、inotify 文件变动实时监控、排除规则过滤及实时进度与日志查看。
+desc=基于 Rust 与 rclone 引擎打造的飞牛 fnOS 原生 Google Drive 同步应用。支持在应用内直接调起飞牛原生文件夹选择器授权任意 NAS 文件夹，支持单向增量备份与完全镜像、HTTP/SOCKS5 代理、Cron/间隔定时调度、inotify 文件变动实时监控、排除规则过滤、软件自动检查与一键热更新及实时进度日志查看。
 source=thirdparty
 platform=x86
 maintainer=zydovech
@@ -14,4 +14,4 @@ checkport=false
 disable_authorization_path=false
 desktop_uidir=ui
 desktop_applaunchname=fngdrivesync.main
-changelog=v1.0.1：优化 rclone.conf 续期保护机制——非账号状态变更不再覆盖 rclone.conf，账号更新及重启时自动回读保留 rclone 续期后的最新 access_token，避免重复刷新与并发覆盖；OAuth 引导补充防 7 天过期提示。
+changelog=v1.1.0：新增软件自动更新（支持定时检测 GitHub Release、空闲自动热更新与一键在线升级，内置 SHA256 + ELF + 自检校验、保持 PID 原地平滑重启及启动异常自动回退，同时支持私有仓库只读 Token 与应用内代理下载 .fpk）。

@@ -1,5 +1,18 @@
 #!/bin/bash
 set -u
-mkdir -p "${TRIM_PKGVAR}/logs" "${TRIM_PKGVAR}/sa" 2>/dev/null || true
+
+mkdir -p "${TRIM_PKGVAR}/logs" "${TRIM_PKGVAR}/sa" "${TRIM_PKGVAR}/updates" 2>/dev/null || true
 chmod +x "${TRIM_APPDEST}/bin/fngdrivesync" "${TRIM_APPDEST}/bin/rclone" 2>/dev/null || true
+
+# Clean up any older or invalid hot-updated binary when upgrading via a newer .fpk package.
+BUNDLED_BIN="${TRIM_APPDEST}/bin/fngdrivesync"
+UPDATED_BIN="${TRIM_PKGVAR}/updates/fngdrivesync"
+if [ -f "$UPDATED_BIN" ] && [ -x "$BUNDLED_BIN" ]; then
+  BUNDLED_VER="$("$BUNDLED_BIN" --version 2>/dev/null | head -n 1 | awk '{print $2}' | sed 's/^[vV]//')"
+  UPDATED_VER="$("$UPDATED_BIN" --version 2>/dev/null | head -n 1 | awk '{print $2}' | sed 's/^[vV]//')"
+  if [ -z "$UPDATED_VER" ] || [ "$BUNDLED_VER" = "$UPDATED_VER" ] || [ "$(printf '%s\n%s\n' "$BUNDLED_VER" "$UPDATED_VER" | sort -V | tail -n 1)" = "$BUNDLED_VER" ]; then
+    rm -f "$UPDATED_BIN" "${UPDATED_BIN}.prev" "${UPDATED_BIN}.failed" 2>/dev/null || true
+  fi
+fi
+
 exit 0

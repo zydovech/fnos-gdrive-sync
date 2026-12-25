@@ -64,7 +64,11 @@ if [ ! -f "${OUT_FPK}" ]; then
   exit 1
 fi
 
-sha256sum "$(basename "${OUT_FPK}")" > "${DIST_DIR}/SHA256SUMS"
-echo "==> Done! Built: ${OUT_FPK}"
-ls -lh "${OUT_FPK}"
+OUT_BIN="${DIST_DIR}/${APPNAME}-${VERSION}-linux-x86_64"
+cp -f "${BIN_BUILT}" "${OUT_BIN}"
+chmod 755 "${OUT_BIN}"
+
+sha256sum "$(basename "${OUT_FPK}")" "$(basename "${OUT_BIN}")" > "${DIST_DIR}/SHA256SUMS"
+echo "==> Done! Built: ${OUT_FPK} & ${OUT_BIN}"
+ls -lh "${OUT_FPK}" "${OUT_BIN}"
 cat "${DIST_DIR}/SHA256SUMS"

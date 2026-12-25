@@ -212,9 +212,18 @@ pub fn apply_proxy_env(cmd: &mut Command, proxy: &ProxyConfig) {
 }
 
 pub fn build_http_client(proxy_cfg: &ProxyConfig, timeout_secs: u64) -> Result<reqwest::Client> {
+    build_http_client_with_redirect(proxy_cfg, timeout_secs, reqwest::redirect::Policy::limited(10))
+}
+
+pub fn build_http_client_with_redirect(
+    proxy_cfg: &ProxyConfig,
+    timeout_secs: u64,
+    redirect_policy: reqwest::redirect::Policy,
+) -> Result<reqwest::Client> {
     let mut builder = reqwest::Client::builder()
         .timeout(StdDuration::from_secs(timeout_secs))
         .connect_timeout(StdDuration::from_secs(12))
+        .redirect(redirect_policy)
         .no_proxy();
 
     if let Some(proxy_url) = proxy_cfg.proxy_url() {

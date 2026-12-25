@@ -138,6 +138,80 @@ impl ProxyConfig {
     }
 }
 
+pub const DEFAULT_GITHUB_REPO: &str = "zydovech/fnos-gdrive-sync";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateConfig {
+    #[serde(default = "default_update_check_enabled")]
+    pub check_enabled: bool,
+    #[serde(default)]
+    pub auto_install: bool,
+    #[serde(default = "default_update_interval_hours")]
+    pub check_interval_hours: u32,
+    #[serde(default = "default_update_repo")]
+    pub github_repo: String,
+    #[serde(default)]
+    pub github_token: String,
+}
+
+fn default_update_check_enabled() -> bool {
+    true
+}
+fn default_update_interval_hours() -> u32 {
+    24
+}
+fn default_update_repo() -> String {
+    DEFAULT_GITHUB_REPO.to_string()
+}
+
+impl Default for UpdateConfig {
+    fn default() -> Self {
+        Self {
+            check_enabled: default_update_check_enabled(),
+            auto_install: false,
+            check_interval_hours: default_update_interval_hours(),
+            github_repo: default_update_repo(),
+            github_token: String::new(),
+        }
+    }
+}
+
+impl UpdateConfig {
+    pub fn sanitized(&self) -> UpdateConfig {
+        let mut c = self.clone();
+        if !c.github_token.is_empty() {
+            c.github_token = "__KEEP__".to_string();
+        }
+        c
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateStatus {
+    pub current_version: String,
+    pub running_binary: String, // "updated" | "bundled"
+    pub latest_version: Option<String>,
+    pub has_update: bool,
+    pub release_name: Option<String>,
+    pub release_notes: Option<String>,
+    pub release_url: Option<String>,
+    pub published_at: Option<String>,
+    pub binary_asset_name: Option<String>,
+    pub binary_asset_size: Option<u64>,
+    pub fpk_asset_name: Option<String>,
+    pub fpk_asset_size: Option<u64>,
+    pub state: String, // idle | checking | available | downloading | verifying | restarting | up_to_date | error
+    pub progress_percent: u8,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub message: String,
+    pub last_checked_at: Option<DateTime<Utc>>,
+    pub last_error: Option<String>,
+    pub can_self_update: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GlobalSettings {
@@ -155,6 +229,8 @@ pub struct GlobalSettings {
     pub log_retention_days: u32,
     #[serde(default)]
     pub proxy: ProxyConfig,
+    #[serde(default)]
+    pub update: UpdateConfig,
 }
 
 fn default_transfers() -> u32 {
@@ -183,6 +259,7 @@ impl Default for GlobalSettings {
             retries: default_retries(),
             log_retention_days: default_log_retention_days(),
             proxy: ProxyConfig::default(),
+            update: UpdateConfig::default(),
         }
     }
 }
@@ -191,6 +268,7 @@ impl GlobalSettings {
     pub fn sanitized(&self) -> GlobalSettings {
         let mut s = self.clone();
         s.proxy = s.proxy.sanitized();
+        s.update = s.update.sanitized();
         s
     }
 }
