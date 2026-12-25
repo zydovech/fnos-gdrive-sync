@@ -515,10 +515,7 @@
     $("setLogDays").value = s.logRetentionDays || 14;
 
     const u = s.update || {};
-    $("updateCheckEnabled").checked = u.checkEnabled !== false;
     $("updateAutoInstall").checked = !!u.autoInstall;
-    $("updateGithubRepo").value = u.githubRepo || "zydovech/fnos-gdrive-sync";
-    $("updateIntervalHours").value = u.checkIntervalHours || 24;
     $("updateGithubToken").value = u.githubToken || "";
   }
 
@@ -560,7 +557,7 @@
     }
 
     const notesFold = $("updateNotesFold");
-    if (u.releaseNotes) {
+    if (u.hasUpdate && u.releaseNotes) {
       $("updateNotesSummary").textContent = `查看 ${u.releaseName || `v${u.latestVersion || ""}`} 更新日志`;
       $("updateNotesPre").textContent = u.releaseNotes;
       notesFold.classList.remove("hidden");
@@ -570,8 +567,6 @@
 
     const btnCheck = $("btnCheckUpdate");
     const btnApply = $("btnApplyUpdate");
-    const btnFpk = $("btnDownloadFpk");
-    const relLink = $("updateReleaseLink");
 
     btnCheck.disabled = busy;
     btnCheck.textContent = u.state === "checking" ? "检查中..." : "检查更新";
@@ -581,21 +576,7 @@
     if (u.state === "downloading") btnApply.textContent = `下载中 ${u.progressPercent || 0}%`;
     else if (u.state === "verifying") btnApply.textContent = "校验中...";
     else if (u.state === "restarting") btnApply.textContent = "正在重启...";
-    else btnApply.textContent = u.latestVersion ? `立即在线更新至 v${u.latestVersion}` : "立即在线更新";
-
-    btnFpk.classList.toggle("hidden", !u.fpkAssetName);
-    btnFpk.disabled = busy;
-    if (u.fpkAssetName) {
-      const sizeStr = u.fpkAssetSize ? ` (${formatBytes(u.fpkAssetSize)})` : "";
-      btnFpk.textContent = `下载 .fpk${sizeStr}`;
-    }
-
-    if (u.releaseUrl) {
-      relLink.href = u.releaseUrl;
-      relLink.classList.remove("hidden");
-    } else {
-      relLink.classList.add("hidden");
-    }
+    else btnApply.textContent = u.latestVersion ? `立即更新至 v${u.latestVersion}` : "立即更新";
   }
 
   function renderExcludePresetCheckboxes(selected = ["nas_system", "macos_windows", "temp_files"]) {
@@ -1160,16 +1141,17 @@
   }
 
   function readUpdateFromForm() {
+    const prev = state.settings?.update || {};
     return {
-      checkEnabled: $("updateCheckEnabled").checked,
+      checkEnabled: true,
       autoInstall: $("updateAutoInstall").checked,
-      checkIntervalHours: Number($("updateIntervalHours").value) || 24,
-      githubRepo: $("updateGithubRepo").value.trim() || "zydovech/fnos-gdrive-sync",
+      checkIntervalHours: prev.checkIntervalHours || 24,
+      githubRepo: prev.githubRepo || "zydovech/fnos-gdrive-sync",
       githubToken: $("updateGithubToken").value,
     };
   }
 
-  async function saveGlobalSettings() {
+  async function saveGlobalSettings(okMsg = "设置已保存") {
     try {
       state.settings = await api("settings", {
         method: "PUT",
@@ -1186,7 +1168,7 @@
       });
       renderSettingsForm();
       await refreshDynamic();
-      toast("设置已保存", "ok");
+      toast(typeof okMsg === "string" ? okMsg : "设置已保存", "ok");
     } catch (err) {
       toast(err.message, "err");
     }
@@ -1522,14 +1504,14 @@
 
     // Settings
     $("btnTestProxy").addEventListener("click", runProxyTest);
-    $("btnSaveSettings1").addEventListener("click", saveGlobalSettings);
-    $("btnSaveSettings2").addEventListener("click", saveGlobalSettings);
-    $("btnSaveSettings3").addEventListener("click", saveGlobalSettings);
+    $("btnSaveSettings1").addEventListener("click", () => saveGlobalSettings("设置已保存"));
+    $("btnSaveSettings2").addEventListener("click", () => saveGlobalSettings("设置已保存"));
+    $("updateAutoInstall").addEventListener("change", () =>
+      saveGlobalSettings($("updateAutoInstall").checked ? "已开启空闲自动更新" : "已关闭自动更新")
+    );
+    $("btnSaveUpdateToken").addEventListener("click", () => saveGlobalSettings("Token 已保存"));
     $("btnCheckUpdate").addEventListener("click", checkForUpdates);
     $("btnApplyUpdate").addEventListener("click", applyOnlineUpdate);
-    $("btnDownloadFpk").addEventListener("click", () => {
-      window.location.href = "./api/update/download-fpk";
-    });
     $("btnAddFnosFolder").addEventListener("click", () =>
       pickFnosNativeFolder({ fallbackToLocalPicker: false, multiple: true })
     );

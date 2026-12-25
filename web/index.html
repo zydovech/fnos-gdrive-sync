@@ -236,14 +236,20 @@
           </div>
         </div>
 
-        <!-- Software Auto-Update -->
+        <!-- Software Auto-Update (Minimalist) -->
         <div class="card">
           <div class="card-head">
-            <div>
+            <div class="head-left">
               <h2>软件更新</h2>
-              <p class="sub-hint">支持定时检测新版本、空闲自动热更新及应用内代理下载 .fpk</p>
+              <span class="badge badge-gray" id="updateCurrentVerBadge">v1.2.3</span>
             </div>
-            <span class="badge badge-gray" id="updateCurrentVerBadge">v1.1.0</span>
+            <label class="row-actions" style="gap:8px; cursor:pointer;" title="开启后将在空闲时自动下载并热更新到最新版本">
+              <span class="muted">自动更新</span>
+              <span class="switch">
+                <input type="checkbox" id="updateAutoInstall" checked />
+                <span class="slider"></span>
+              </span>
+            </label>
           </div>
 
           <div class="update-status-box" id="updateStatusBox">
@@ -264,44 +270,17 @@
           </div>
 
           <div class="row-actions" style="margin-top:12px;">
+            <button class="btn btn-primary btn-sm hidden" id="btnApplyUpdate" type="button">立即更新</button>
             <button class="btn btn-secondary btn-sm" id="btnCheckUpdate" type="button">检查更新</button>
-            <button class="btn btn-primary btn-sm hidden" id="btnApplyUpdate" type="button">立即在线更新</button>
-            <button class="btn btn-ghost btn-sm hidden" id="btnDownloadFpk" type="button">下载 .fpk 安装包</button>
-            <a class="btn btn-ghost btn-sm hidden" id="updateReleaseLink" href="#" target="_blank" rel="noopener noreferrer">查看 Release</a>
           </div>
 
-          <div class="row-actions" style="margin-top:14px; gap:18px;">
-            <label class="check-row">
-              <input type="checkbox" id="updateCheckEnabled" checked />
-              <span>定时自动检查更新</span>
-            </label>
-            <label class="check-row">
-              <input type="checkbox" id="updateAutoInstall" />
-              <span>发现新版本且空闲时自动热更新</span>
-            </label>
-          </div>
-
-          <details class="fold" style="margin-top:10px;">
-            <summary>更新源与私有仓库配置（可选）</summary>
-            <div class="form-row" style="margin-top:10px;">
-              <div class="field">
-                <label>GitHub 仓库（owner/repo）</label>
-                <input type="text" id="updateGithubRepo" placeholder="zydovech/fnos-gdrive-sync" />
-              </div>
-              <div class="field" style="max-width:140px;">
-                <label>检查周期（小时）</label>
-                <input type="number" id="updateIntervalHours" min="1" max="168" value="24" />
-              </div>
-            </div>
-            <div class="field">
-              <label>GitHub 只读 Token（私有仓库需填 <code>Contents: Read</code> 权限；公开仓库留空）</label>
-              <input type="password" id="updateGithubToken" placeholder="github_pat_... 或留空" />
+          <details class="fold fold-subtle" style="margin-top:12px;">
+            <summary>私有仓库 Token（公开仓库可留空）</summary>
+            <div class="input-group" style="margin-top:10px;">
+              <input type="password" id="updateGithubToken" placeholder="公开仓库留空；私有仓库填只读 github_pat_..." />
+              <button class="btn btn-primary btn-sm" id="btnSaveUpdateToken" type="button">保存</button>
             </div>
           </details>
-
-          <div style="margin-top:12px;">
-            <button class="btn btn-primary btn-sm" id="btnSaveSettings3" type="button">保存更新设置</button>
-          </div>
         </div>
       </section>
     </main>

@@ -148,7 +148,7 @@ pub const DEFAULT_GITHUB_REPO: &str = "zydovech/fnos-gdrive-sync";
 pub struct UpdateConfig {
     #[serde(default = "default_update_check_enabled")]
     pub check_enabled: bool,
-    #[serde(default)]
+    #[serde(default = "default_update_auto_install")]
     pub auto_install: bool,
     #[serde(default = "default_update_interval_hours")]
     pub check_interval_hours: u32,
@@ -159,6 +159,9 @@ pub struct UpdateConfig {
 }
 
 fn default_update_check_enabled() -> bool {
+    true
+}
+fn default_update_auto_install() -> bool {
     true
 }
 fn default_update_interval_hours() -> u32 {
@@ -172,7 +175,7 @@ impl Default for UpdateConfig {
     fn default() -> Self {
         Self {
             check_enabled: default_update_check_enabled(),
-            auto_install: false,
+            auto_install: default_update_auto_install(),
             check_interval_hours: default_update_interval_hours(),
             github_repo: default_update_repo(),
             github_token: String::new(),
