@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -256,8 +256,7 @@ impl Store {
 
     fn save_state_snapshot(&self, snapshot: &PersistedState) -> Result<()> {
         let data = serde_json::to_vec_pretty(snapshot)?;
-        atomic_write_file(&self.state_path, &data, 0o600)?;
-        self.write_rclone_conf(&snapshot.accounts)
+        atomic_write_file(&self.state_path, &data, 0o600)
     }
 
     fn save_history_snapshot(&self, hist: &[RunRecord]) -> Result<()> {
@@ -265,8 +264,30 @@ impl Store {
         atomic_write_file(&self.history_path, &data, 0o600)
     }
 
+    /// Synchronizes `rclone.conf` from account state while preserving any fresher OAuth
+    /// `access_token` / `expiry` that `rclone` itself refreshed and wrote back to `rclone.conf`.
     pub fn sync_rclone_config(&self) -> Result<()> {
-        let accounts = self.state.read().unwrap().accounts.clone();
+        let disk_tokens = read_rclone_conf_tokens(&self.rclone_conf);
+        let (accounts, state_to_save) = {
+            let mut st = self.state.write().unwrap();
+            let mut updated_state = false;
+            for acc in &mut st.accounts {
+                if acc.auth_type == "service_account" {
+                    continue;
+                }
+                if let Some(disk_tok) = disk_tokens.get(&acc.remote_name) {
+                    if is_token_newer(disk_tok, &acc.token_json) {
+                        acc.token_json = disk_tok.clone();
+                        updated_state = true;
+                    }
+                }
+            }
+            let snap = if updated_state { Some(st.clone()) } else { None };
+            (st.accounts.clone(), snap)
+        };
+        if let Some(snap) = state_to_save {
+            let _ = self.save_state_snapshot(&snap);
+        }
         self.write_rclone_conf(&accounts)
     }
 
@@ -371,6 +392,7 @@ impl Store {
             st.clone()
         };
         self.save_state_snapshot(&snapshot)?;
+        self.sync_rclone_config()?;
         Ok(acc)
     }
 
@@ -418,7 +440,8 @@ impl Store {
         if !sa_to_remove.is_empty() {
             let _ = fs::remove_file(&sa_to_remove);
         }
-        self.save_state_snapshot(&snapshot)
+        self.save_state_snapshot(&snapshot)?;
+        self.sync_rclone_config()
     }
 
     // --- Tasks ---
@@ -634,6 +657,78 @@ fn sanitize_ini(val: &str) -> String {
     val.replace(['\r', '\n'], "").trim().to_string()
 }
 
+/// Parses `token = {...}` lines per `[remote_name]` section from an existing `rclone.conf`.
+fn read_rclone_conf_tokens(conf_path: &Path) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let Ok(content) = fs::read_to_string(conf_path) else {
+        return map;
+    };
+    let mut current_section = String::new();
+    for raw_line in content.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            current_section = line[1..line.len() - 1].trim().to_string();
+            continue;
+        }
+        if current_section.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            if k.trim().eq_ignore_ascii_case("token") {
+                let tok = v.trim();
+                if tok.starts_with('{') && tok.ends_with('}') {
+                    map.insert(current_section.clone(), tok.to_string());
+                }
+            }
+        }
+    }
+    map
+}
+
+fn parse_token_expiry(token_json: &str) -> Option<DateTime<Utc>> {
+    let val: serde_json::Value = serde_json::from_str(token_json).ok()?;
+    let exp = val.get("expiry")?.as_str()?;
+    DateTime::parse_from_rfc3339(exp)
+        .ok()
+        .map(|dt| dt.with_timezone(&Utc))
+}
+
+/// Returns true if `candidate` is a valid OAuth token JSON for the same `refresh_token`
+/// whose `expiry` is strictly newer than `current`'s `expiry`.
+fn is_token_newer(candidate: &str, current: &str) -> bool {
+    let Ok(cand_val) = serde_json::from_str::<serde_json::Value>(candidate) else {
+        return false;
+    };
+    let Some(cand_refresh) = cand_val
+        .get("refresh_token")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    else {
+        return false;
+    };
+    if let Ok(cur_val) = serde_json::from_str::<serde_json::Value>(current) {
+        if let Some(cur_refresh) = cur_val
+            .get("refresh_token")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        {
+            if cur_refresh != cand_refresh {
+                return false;
+            }
+        }
+    }
+    let Some(cand_exp) = parse_token_expiry(candidate) else {
+        return false;
+    };
+    match parse_token_expiry(current) {
+        Some(cur_exp) => cand_exp > cur_exp,
+        None => true,
+    }
+}
+
 fn resolve_with_ancestor(path: &Path, must_exist: bool) -> Result<PathBuf> {
     if let Ok(resolved) = fs::canonicalize(path) {
         return Ok(resolved);
@@ -704,6 +799,99 @@ mod tests {
 
         // Symlink escape to outside directory must fail
         assert!(store.validate_local_path(&escape_link.to_string_lossy(), true).is_err());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn preserves_rclone_refreshed_token_across_task_and_account_updates() {
+        let base = std::env::temp_dir().join(format!("fngdrivesync_tok_{}", new_short_id()));
+        let data_dir = base.join("data");
+        let sync_dir = base.join("sync");
+        fs::create_dir_all(&sync_dir).unwrap();
+
+        let opts = RuntimeOptions {
+            data_dir: data_dir.to_string_lossy().to_string(),
+            rclone_bin: "rclone".into(),
+            socket_path: None,
+            http_addr: None,
+            gateway_prefix: "/app/fngdrivesync".into(),
+            accessible_paths: vec![sync_dir.to_string_lossy().to_string()],
+            share_paths: vec![],
+            dev_mode: false,
+        };
+        let store = Store::new(&opts).unwrap();
+
+        let old_tok = r#"{"access_token":"old_access","token_type":"Bearer","refresh_token":"rt_keep","expiry":"2026-01-01T00:00:00Z"}"#;
+        let now = Utc::now();
+        let acc1 = store
+            .save_account(RemoteAccount {
+                id: String::new(),
+                remote_name: "gdrive_acc1".into(),
+                display_name: "Acc1".into(),
+                auth_type: "oauth".into(),
+                client_id: "cid".into(),
+                client_secret: "csec".into(),
+                token_json: old_tok.into(),
+                service_account_file: String::new(),
+                root_folder_id: String::new(),
+                team_drive: String::new(),
+                email: "a@example.com".into(),
+                quota: None,
+                created_at: now,
+                updated_at: now,
+            })
+            .unwrap();
+
+        // Simulate rclone refreshing the access token directly in rclone.conf.
+        let refreshed_tok = r#"{"access_token":"fresh_access_from_rclone","token_type":"Bearer","refresh_token":"rt_keep","expiry":"2026-12-31T23:59:59Z"}"#;
+        let conf_text = fs::read_to_string(store.rclone_conf()).unwrap();
+        let updated_conf = conf_text.replace(old_tok, refreshed_tok);
+        fs::write(store.rclone_conf(), &updated_conf).unwrap();
+
+        // 1. Saving settings or updating task status must NOT overwrite rclone.conf.
+        let mut settings = store.get_settings();
+        settings.transfers = 6;
+        store.save_settings(settings).unwrap();
+        let after_settings = fs::read_to_string(store.rclone_conf()).unwrap();
+        assert!(after_settings.contains("fresh_access_from_rclone"));
+
+        // 2. Adding a second account rewrites rclone.conf, and MUST preserve acc1's refreshed token
+        //    and sync it back into state.json.
+        store
+            .save_account(RemoteAccount {
+                id: String::new(),
+                remote_name: "gdrive_acc2".into(),
+                display_name: "Acc2".into(),
+                auth_type: "rclone_token".into(),
+                client_id: String::new(),
+                client_secret: String::new(),
+                token_json: old_tok.into(),
+                service_account_file: String::new(),
+                root_folder_id: String::new(),
+                team_drive: String::new(),
+                email: String::new(),
+                quota: None,
+                created_at: now,
+                updated_at: now,
+            })
+            .unwrap();
+
+        let after_acc2 = fs::read_to_string(store.rclone_conf()).unwrap();
+        assert!(after_acc2.contains("fresh_access_from_rclone"));
+        assert!(after_acc2.contains("[gdrive_acc2]"));
+
+        let reloaded_acc1 = store.get_account(&acc1.id).unwrap();
+        assert!(reloaded_acc1.token_json.contains("fresh_access_from_rclone"));
+
+        // 3. Re-authorizing acc1 with a new refresh_token must NOT be rolled back to the old disk token.
+        let reauth_tok = r#"{"access_token":"new_grant_access","token_type":"Bearer","refresh_token":"rt_new_grant","expiry":"2026-06-01T00:00:00Z"}"#;
+        let mut updated_acc1 = reloaded_acc1.clone();
+        updated_acc1.token_json = reauth_tok.into();
+        store.save_account(updated_acc1).unwrap();
+        let after_reauth_conf = fs::read_to_string(store.rclone_conf()).unwrap();
+        assert!(after_reauth_conf.contains("rt_new_grant"));
+        assert!(!after_reauth_conf.contains("fresh_access_from_rclone"));
 
         let _ = fs::remove_dir_all(&base);
     }
