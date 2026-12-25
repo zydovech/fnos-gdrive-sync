@@ -31,7 +31,7 @@
         <nav class="nav-pills" role="tablist">
           <button class="nav-pill active" data-tab="sync" type="button">
             <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-            <span>同步</span>
+            <span>同步任务</span>
             <span class="pill-count hidden" id="navActiveBadge">0</span>
           </button>
           <button class="nav-pill" data-tab="logs" type="button">
@@ -39,7 +39,7 @@
             <span>日志</span>
           </button>
           <button class="nav-pill" data-tab="settings" type="button">
-            <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span>设置</span>
             <span class="pill-dot hidden" id="navUpdateDot" title="发现新版本"></span>
           </button>
@@ -53,7 +53,7 @@
               <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
               <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
             </svg>
-            <span id="headerAuthText">授权登录</span>
+            <span id="headerAuthText">登录 Google</span>
           </button>
         </div>
       </div>
@@ -62,30 +62,65 @@
     <main class="container">
       <div id="globalBanner" class="banner hidden" role="alert"></div>
 
-      <!-- TAB 1: SYNC -->
+      <!-- TAB 1: SYNC TASKS (List + Task Detail) -->
       <section class="panel active" id="tab-sync">
-        <div class="card account-strip" id="accountStripCard"></div>
-
-        <div class="card live-section hidden" id="liveSectionCard">
-          <div class="card-head">
-            <h2>正在同步</h2>
-            <span class="muted" id="watcherTicker"></span>
+        <!-- View 1A: Tasks List -->
+        <div id="taskListView">
+          <div class="card unlinked-notice hidden" id="unlinkedAccountNotice">
+            <div class="unlinked-notice-left">
+              <div class="drive-circle">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true">
+                  <path d="M8.5 4h7l6 10.5h-7L8.5 4z" fill="#4285F4"/>
+                  <path d="M2.5 14.5L8.5 4l3.5 6-6 10.5-3.5-6z" fill="#0F9D58"/>
+                  <path d="M6 20.5h12l3.5-6H9.5l-3.5 6z" fill="#F4B400"/>
+                </svg>
+              </div>
+              <div>
+                <div class="connect-title">尚未绑定 Google Drive 账号</div>
+                <div class="sub-hint">绑定账号后即可创建同步任务，也可随时在「设置」中管理账号</div>
+              </div>
+            </div>
+            <div class="row-actions">
+              <button class="btn btn-primary btn-sm" id="btnGoBindAccount" type="button">前往绑定</button>
+            </div>
           </div>
-          <div id="liveProgressList" class="stack-sm"></div>
+
+          <div class="card live-section hidden" id="liveSectionCard">
+            <div class="card-head">
+              <h2>正在同步</h2>
+              <span class="muted" id="watcherTicker"></span>
+            </div>
+            <div id="liveProgressList" class="stack-sm"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="head-left">
+                <h2>同步任务</h2>
+                <span class="mini-badge hidden" id="watcherCountBadge"></span>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btnNewTask" type="button">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                <span>新建任务</span>
+              </button>
+            </div>
+            <div id="tasksList" class="task-list"></div>
+          </div>
         </div>
 
-        <div class="card">
-          <div class="card-head">
-            <div class="head-left">
-              <h2>同步任务</h2>
-              <span class="mini-badge hidden" id="watcherCountBadge"></span>
-            </div>
-            <button class="btn btn-primary btn-sm" id="btnNewTask" type="button">
-              <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-              <span>新建任务</span>
+        <!-- View 1B: Single Task Detail -->
+        <div id="taskDetailView" class="hidden">
+          <div class="detail-nav-bar">
+            <button class="btn btn-ghost btn-sm detail-back-btn" id="btnBackToTasks" type="button">
+              <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+              <span>返回任务列表</span>
             </button>
           </div>
-          <div id="tasksList" class="task-list"></div>
+
+          <div class="card detail-header-card" id="taskDetailHeader"></div>
+          <div class="card live-section hidden" id="taskDetailLiveCard"></div>
+          <div class="card" id="taskDetailConfigCard"></div>
+          <div class="card" id="taskDetailRunsCard"></div>
         </div>
       </section>
 
@@ -108,6 +143,9 @@
 
       <!-- TAB 3: SETTINGS -->
       <section class="panel" id="tab-settings">
+        <!-- Google Drive Accounts -->
+        <div class="card account-strip" id="accountStripCard"></div>
+
         <!-- fnOS Folders -->
         <div class="card">
           <div class="card-head">
@@ -172,7 +210,7 @@
           <div class="card-head">
             <div class="head-left">
               <h2>软件更新</h2>
-              <span class="badge badge-gray" id="updateCurrentVerBadge">v1.3.4</span>
+              <span class="badge badge-gray" id="updateCurrentVerBadge">v1.3.5</span>
             </div>
             <label class="row-actions" style="gap:8px; cursor:pointer;" title="开启后将在空闲时自动下载并热更新到最新版本">
               <span class="muted">自动更新</span>

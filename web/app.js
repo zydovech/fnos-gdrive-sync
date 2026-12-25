@@ -1,6 +1,9 @@
 (() => {
   const state = {
     tab: "sync",
+    selectedTaskId: null,
+    taskDetailRuns: [],
+    taskDetailRunsLoading: false,
     systemInfo: null,
     settings: null,
     updateStatus: null,
@@ -32,6 +35,7 @@
     cloud: `<svg class="ico" style="color:#16a34a" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`,
     arrowRight: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>`,
     arrowLeft: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>`,
+    chevronRight: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
     emptyFolder: `<svg class="ico-md" style="width:24px;height:24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>`,
     emptyLog: `<svg class="ico-md" style="width:24px;height:24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
   };
@@ -127,8 +131,12 @@
   }
 
   // --- Navigation ---
-  function switchTab(tab) {
+  function switchTab(tab, { keepDetail = false } = {}) {
     state.tab = tab;
+    if (tab !== "sync" || !keepDetail) {
+      state.selectedTaskId = null;
+      syncTaskViewVisibility();
+    }
     document.querySelectorAll(".nav-pill").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === tab);
     });
@@ -136,6 +144,12 @@
       p.classList.toggle("active", p.id === `tab-${tab}`);
     });
     if (tab === "logs") loadRuns();
+  }
+
+  function syncTaskViewVisibility() {
+    const hasDetail = !!state.selectedTaskId;
+    $("taskListView").classList.toggle("hidden", hasDetail);
+    $("taskDetailView").classList.toggle("hidden", !hasDetail);
   }
 
   // --- Data Loading ---
@@ -178,6 +192,9 @@
       state.tasks = taskRes.tasks || [];
       state.runs = runRes.runs || [];
       renderAll();
+      if (state.selectedTaskId) {
+        loadTaskDetailRuns(state.selectedTaskId);
+      }
     } catch (_) {}
   }
 
@@ -186,6 +203,7 @@
     renderAccountStrip();
     renderLiveProgress();
     renderTasks();
+    renderTaskDetail();
     renderRuns();
     renderSettingsForm();
     renderUpdateCard();
@@ -226,7 +244,9 @@
       wBadge.classList.add("hidden");
     }
 
-    $("headerAuthText").textContent = state.accounts.length > 0 ? "添加账号" : "登录 Google";
+    const hasAccount = state.accounts.length > 0;
+    $("headerAuthText").textContent = hasAccount ? "账号管理" : "登录 Google";
+    $("unlinkedAccountNotice").classList.toggle("hidden", hasAccount);
 
     // Render authorized fnOS folders in Settings
     const rootDetails = info.rootDetails || [];
@@ -349,35 +369,53 @@
     if (items.length === 0) {
       section.classList.add("hidden");
       list.innerHTML = "";
-      return;
-    }
-    section.classList.remove("hidden");
-    list.innerHTML = items
-      .map((p) => {
-        const pct = Math.min(100, Math.max(0, Number(p.percent || 0))).toFixed(1);
-        const curFile = p.transferring && p.transferring[0] ? `正在传输：${p.transferring[0].name}` : "";
-        return `
-        <div class="live-item">
-          <div class="task-row-top" style="margin-bottom:8px;">
-            <div class="task-row-title">
-              <strong>${esc(p.taskName)}</strong>
-              ${statusBadge(p.status)}
-              ${p.dryRun ? '<span class="badge badge-amber">试运行</span>' : ""}
+    } else {
+      section.classList.remove("hidden");
+      list.innerHTML = items
+        .map((p) => {
+          const pct = Math.min(100, Math.max(0, Number(p.percent || 0))).toFixed(1);
+          const curFile = p.transferring && p.transferring[0] ? `正在传输：${p.transferring[0].name}` : "";
+          return `
+          <div class="live-item clickable" data-open-task="${esc(p.taskId)}">
+            <div class="task-row-top" style="margin-bottom:8px;">
+              <div class="task-row-title">
+                <strong>${esc(p.taskName)}</strong>
+                ${statusBadge(p.status)}
+                ${p.dryRun ? '<span class="badge badge-amber">试运行</span>' : ""}
+              </div>
+              <div class="row-actions" style="gap:6px;">
+                <button class="detail-cue detail-cue-btn" data-open-task="${esc(p.taskId)}" type="button">查看明细 ${ICO.chevronRight}</button>
+                <button class="btn btn-danger btn-sm" data-stop-task="${esc(p.taskId)}" type="button">停止</button>
+              </div>
             </div>
-            <button class="btn btn-danger btn-sm" data-stop-task="${esc(p.taskId)}" type="button">停止</button>
-          </div>
-          <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
-          <div class="live-meta">
-            <span>${pct}%</span>
-            <span>${formatBytes(p.bytes)} / ${formatBytes(p.totalBytes)}</span>
-            <span>${formatSpeed(p.speed)}</span>
-            <span>文件 ${p.transfers}/${p.totalTransfers}</span>
-            ${p.eta != null && p.eta >= 0 ? `<span>剩余 ${formatDuration(p.eta)}</span>` : ""}
-          </div>
-          ${curFile ? `<div class="sub-hint" style="margin-top:4px;">${esc(curFile)}</div>` : ""}
-        </div>`;
-      })
-      .join("");
+            <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+            <div class="live-meta">
+              <span>${pct}%</span>
+              <span>${formatBytes(p.bytes)} / ${formatBytes(p.totalBytes)}</span>
+              <span>${formatSpeed(p.speed)}</span>
+              <span>文件 ${p.transfers}/${p.totalTransfers}</span>
+              ${p.eta != null && p.eta >= 0 ? `<span>剩余 ${formatDuration(p.eta)}</span>` : ""}
+            </div>
+            ${curFile ? `<div class="sub-hint ellipsis" style="margin-top:4px;">${esc(curFile)}</div>` : ""}
+          </div>`;
+        })
+        .join("");
+    }
+
+    if (state.selectedTaskId) {
+      renderTaskDetailLive();
+    }
+  }
+
+  function formatScheduleSummary(t) {
+    if (t.scheduleType === "cron") {
+      return `Cron (${t.cronExpr || "-"})`;
+    }
+    if (t.scheduleType === "interval") {
+      const m = Number(t.intervalMinutes || 60);
+      return m >= 60 && m % 60 === 0 ? `每 ${m / 60} 小时` : `每 ${m} 分钟`;
+    }
+    return "仅手动";
   }
 
   function renderTasks() {
@@ -414,10 +452,11 @@
         const remoteDisplay = `${t.accountName}${t.remotePath ? ` / ${t.remotePath}` : " / 根目录"}`;
 
         return `
-        <div class="task-row">
+        <div class="task-row clickable" data-open-task="${esc(t.id)}">
           <div class="task-row-top">
             <div class="task-row-title">
               <span class="task-name">${esc(t.name)}</span>
+              ${running ? '<span class="badge badge-blue">同步中</span>' : ""}
               ${modeTag}
               ${!t.enabled ? '<span class="badge badge-gray">已暂停</span>' : ""}
               ${t.watchEnabled && t.enabled ? '<span class="badge badge-green">实时</span>' : ""}
@@ -442,16 +481,355 @@
           </div>
 
           <div class="task-foot tabular">
-            ${
-              t.lastRunAt
-                ? `<span>上次：${esc(formatTime(t.lastRunAt))} ${statusBadge(t.lastStatus)} ${esc(t.lastSummary || t.lastError || "")}</span>`
-                : `<span>尚未运行</span>`
-            }
-            ${t.nextRunAt ? `<span>下次计划：${esc(formatTime(t.nextRunAt))}</span>` : ""}
+            <div class="task-foot-meta">
+              ${
+                t.lastRunAt
+                  ? `<span>上次：${esc(formatTime(t.lastRunAt))} ${statusBadge(t.lastStatus)} ${esc(t.lastSummary || t.lastError || "")}</span>`
+                  : `<span>尚未运行</span>`
+              }
+              ${t.nextRunAt ? `<span>下次计划：${esc(formatTime(t.nextRunAt))}</span>` : ""}
+            </div>
+            <button class="detail-cue detail-cue-btn" data-open-task="${esc(t.id)}" type="button">查看明细 ${ICO.chevronRight}</button>
           </div>
         </div>`;
       })
       .join("");
+  }
+
+  // --- Single Task Detail View ---
+  function openTaskDetail(taskId) {
+    const task = state.tasks.find((x) => x.id === taskId);
+    if (!task) return;
+    state.selectedTaskId = taskId;
+    state.taskDetailRuns = (state.runs || []).filter((r) => r.taskId === taskId);
+    if (state.tab !== "sync") {
+      switchTab("sync", { keepDetail: true });
+    } else {
+      syncTaskViewVisibility();
+    }
+    renderTaskDetail();
+    loadTaskDetailRuns(taskId);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function closeTaskDetail() {
+    state.selectedTaskId = null;
+    state.taskDetailRuns = [];
+    syncTaskViewVisibility();
+  }
+
+  async function loadTaskDetailRuns(taskId) {
+    if (!taskId || state.selectedTaskId !== taskId) return;
+    state.taskDetailRunsLoading = true;
+    try {
+      const res = await api(`runs?taskId=${encodeURIComponent(taskId)}&limit=50`);
+      if (state.selectedTaskId !== taskId) return;
+      state.taskDetailRuns = res.runs || [];
+    } catch (_) {
+    } finally {
+      if (state.selectedTaskId === taskId) {
+        state.taskDetailRunsLoading = false;
+        renderTaskDetailRuns();
+      }
+    }
+  }
+
+  function renderTaskDetail() {
+    if (!state.selectedTaskId) {
+      syncTaskViewVisibility();
+      return;
+    }
+    const task = state.tasks.find((x) => x.id === state.selectedTaskId);
+    if (!task) {
+      closeTaskDetail();
+      return;
+    }
+    syncTaskViewVisibility();
+
+    const running = task.running || state.activeProgress.has(task.id);
+    const arrow = task.direction === "download" ? ICO.arrowLeft : ICO.arrowRight;
+    const modeTag =
+      task.mode === "sync"
+        ? '<span class="badge badge-amber">完全镜像</span>'
+        : '<span class="badge badge-blue">增量备份</span>';
+    const remoteDisplay = `${task.accountName}${task.remotePath ? ` / ${task.remotePath}` : " / 根目录"}`;
+    const localLabel = task.localSemanticPath || task.localPath;
+
+    $("taskDetailHeader").innerHTML = `
+      <div class="detail-head-top">
+        <div class="detail-title-group">
+          <h2 class="detail-title">${esc(task.name)}</h2>
+          <div class="detail-badges">
+            ${running ? '<span class="badge badge-blue">同步中</span>' : task.enabled ? '<span class="badge badge-green">已启用</span>' : '<span class="badge badge-gray">已暂停</span>'}
+            ${modeTag}
+            ${task.watchEnabled && task.enabled ? '<span class="badge badge-green">实时监控</span>' : ""}
+          </div>
+        </div>
+        <div class="row-actions detail-actions">
+          ${
+            running
+              ? `<button class="btn btn-danger btn-sm" data-stop-task="${esc(task.id)}" type="button">停止同步</button>`
+              : `<button class="btn btn-primary btn-sm" data-run-task="${esc(task.id)}" type="button">立即同步</button>
+                 <button class="btn btn-secondary btn-sm" data-dry-task="${esc(task.id)}" type="button" title="模拟运行不修改文件">试运行</button>`
+          }
+          <button class="btn btn-secondary btn-sm" data-edit-task="${esc(task.id)}" type="button">编辑</button>
+          <button class="btn btn-danger-ghost btn-sm" data-del-task="${esc(task.id)}" type="button">删除</button>
+        </div>
+      </div>
+
+      <div class="task-route-pill detail-route-pill">
+        <span class="route-node" title="${esc(task.localPath)}">
+          ${ICO.folder}
+          <span>${esc(localLabel)}</span>
+        </span>
+        <span class="route-arrow" title="${task.direction === "download" ? "从云端下载到飞牛" : "从飞牛上传到云端"}">${arrow}</span>
+        <span class="route-node">
+          ${ICO.cloud}
+          <span>${esc(remoteDisplay)}</span>
+        </span>
+      </div>
+      ${
+        task.localSemanticPath && task.localSemanticPath !== task.localPath
+          ? `<div class="sub-hint mono" style="margin-top:6px;">实际路径：${esc(task.localPath)}</div>`
+          : ""
+      }
+      ${
+        task.lastStatus === "failed" && task.lastError
+          ? `<div class="detail-error-box"><strong>上次同步失败：</strong>${esc(task.lastError)}</div>`
+          : ""
+      }
+    `;
+
+    renderTaskDetailLive();
+
+    // Config details card
+    const globalBw = state.settings?.bwLimit ? state.settings.bwLimit : "不限速";
+    const globalTransfers = state.settings?.transfers || 4;
+    const presetMap = new Map(
+      (state.systemInfo?.excludePresets || []).map((p) => [p.id, p.label])
+    );
+    const excludeLabels = (task.excludePresets || []).map((id) => presetMap.get(id) || id);
+    const customExcludeLines = (task.excludeCustom || "")
+      .split("\n")
+      .map((s) => s.trim())
+      .filter((s) => s && !s.startsWith("#"));
+    let excludeText = "未设置";
+    if (excludeLabels.length > 0 || customExcludeLines.length > 0) {
+      const parts = [...excludeLabels];
+      if (customExcludeLines.length > 0) parts.push(`自定义 ${customExcludeLines.length} 条`);
+      excludeText = parts.join("、");
+    }
+
+    const safetyText =
+      task.useTrash !== false
+        ? "删除时移入 Google Drive 回收站"
+        : "直接永久删除（不进回收站）";
+
+    $("taskDetailConfigCard").innerHTML = `
+      <div class="card-head" style="margin-bottom:14px;">
+        <h2>任务配置明细</h2>
+        <span class="muted tabular">更新于 ${esc(formatTime(task.updatedAt))}</span>
+      </div>
+      <div class="detail-grid">
+        <div class="detail-kv">
+          <span class="detail-k">同步方向</span>
+          <span class="detail-v">${task.direction === "download" ? "Google Drive → 飞牛 NAS" : "飞牛 NAS → Google Drive"}</span>
+        </div>
+        <div class="detail-kv">
+          <span class="detail-k">同步模式</span>
+          <span class="detail-v">${task.mode === "sync" ? "完全镜像（同步删除）" : "增量备份（只增不删）"}</span>
+        </div>
+        <div class="detail-kv">
+          <span class="detail-k">定时策略</span>
+          <span class="detail-v">${esc(formatScheduleSummary(task))}</span>
+        </div>
+        <div class="detail-kv">
+          <span class="detail-k">下次计划执行</span>
+          <span class="detail-v tabular">${task.nextRunAt ? esc(formatTime(task.nextRunAt)) : "未计划"}</span>
+        </div>
+        <div class="detail-kv">
+          <span class="detail-k">实时变动监控</span>
+          <span class="detail-v">${task.watchEnabled ? `已开启（防抖 ${task.watchDebounceSec || 15} 秒）` : "未开启"}</span>
+        </div>
+        <div class="detail-kv">
+          <span class="detail-k">上次同步结果</span>
+          <span class="detail-v tabular">${
+            task.lastRunAt
+              ? `${esc(formatTime(task.lastRunAt))} ${statusBadge(task.lastStatus)}`
+              : "尚未运行"
+          }</span>
+        </div>
+        <div class="detail-kv">
+          <span class="detail-k">限速设置</span>
+          <span class="detail-v tabular">${task.bwLimit ? `${esc(task.bwLimit)}（单任务覆盖）` : `跟随全局（${esc(globalBw)}）`}</span>
+        </div>
+        <div class="detail-kv">
+          <span class="detail-k">并发传输数</span>
+          <span class="detail-v tabular">${task.transfers > 0 ? `${task.transfers}（单任务覆盖）` : `跟随全局（${globalTransfers}）`}</span>
+        </div>
+        <div class="detail-kv detail-kv-mobile-wide">
+          <span class="detail-k">云端防误删</span>
+          <span class="detail-v">${esc(safetyText)}${task.mode === "sync" && task.backupDir ? ` · 归档目录 ${esc(task.backupDir)}` : ""}</span>
+        </div>
+        <div class="detail-kv detail-kv-wide">
+          <span class="detail-k">排除规则</span>
+          <span class="detail-v">${esc(excludeText)}</span>
+        </div>
+      </div>
+    `;
+
+    renderTaskDetailRuns();
+  }
+
+  function renderTaskDetailLive() {
+    const card = $("taskDetailLiveCard");
+    if (!state.selectedTaskId || !state.activeProgress.has(state.selectedTaskId)) {
+      card.classList.add("hidden");
+      card.innerHTML = "";
+      return;
+    }
+
+    const p = state.activeProgress.get(state.selectedTaskId);
+    const pct = Math.min(100, Math.max(0, Number(p.percent || 0))).toFixed(1);
+    const prevLogEl = $("taskDetailLiveLogs");
+    const wasAtBottom =
+      !prevLogEl || prevLogEl.scrollHeight - prevLogEl.scrollTop - prevLogEl.clientHeight < 28;
+    const prevScrollTop = prevLogEl ? prevLogEl.scrollTop : 0;
+
+    const transferring = p.transferring || [];
+    const filesHtml =
+      transferring.length > 0
+        ? `<div class="transfer-file-list">
+            ${transferring
+              .map((f) => {
+                const fpct = Math.min(100, Math.max(0, Number(f.percentage || 0)));
+                return `
+                <div class="transfer-file-row">
+                  <div class="transfer-file-head">
+                    <span class="transfer-file-name mono" title="${esc(f.name)}">${esc(f.name)}</span>
+                    <span class="transfer-file-meta tabular">${fpct}% · ${formatBytes(f.bytes)} / ${formatBytes(f.size)}${f.speed > 0 ? ` · ${formatSpeed(f.speed)}` : ""}</span>
+                  </div>
+                  <div class="progress-track progress-track-xs"><div class="progress-fill" style="width:${fpct}%"></div></div>
+                </div>`;
+              })
+              .join("")}
+          </div>`
+        : `<div class="sub-hint" style="padding:6px 0;">正在扫描并核对本地与云端文件差异...</div>`;
+
+    const recentLogs = (p.recentLogs || []).slice(-40).join("\n");
+
+    card.classList.remove("hidden");
+    card.innerHTML = `
+      <div class="card-head" style="margin-bottom:12px;">
+        <div class="head-left">
+          <h2>实时同步进度</h2>
+          ${statusBadge(p.status)}
+          <span class="badge badge-gray">${esc(triggerLabel(p.trigger))}</span>
+          ${p.dryRun ? '<span class="badge badge-amber">试运行</span>' : ""}
+        </div>
+        <div class="row-actions">
+          ${p.runId ? `<button class="btn btn-secondary btn-xs" data-view-log="${esc(p.runId)}" data-log-name="${esc(p.taskName)}" type="button">查看完整日志</button>` : ""}
+        </div>
+      </div>
+
+      <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+      <div class="detail-live-stats tabular">
+        <div class="live-stat"><span class="live-stat-k">进度</span><strong>${pct}%</strong></div>
+        <div class="live-stat"><span class="live-stat-k">传输量</span><strong>${formatBytes(p.bytes)} / ${formatBytes(p.totalBytes)}</strong></div>
+        <div class="live-stat"><span class="live-stat-k">速度</span><strong>${formatSpeed(p.speed)}</strong></div>
+        <div class="live-stat"><span class="live-stat-k">文件</span><strong>${p.transfers}/${p.totalTransfers}</strong></div>
+        <div class="live-stat"><span class="live-stat-k">已核对</span><strong>${p.checks}/${p.totalChecks}</strong></div>
+        <div class="live-stat"><span class="live-stat-k">${p.eta != null && p.eta >= 0 ? "预计剩余" : "已耗时"}</span><strong>${p.eta != null && p.eta >= 0 ? formatDuration(p.eta) : formatDuration(p.elapsedTime)}</strong></div>
+        ${p.errors > 0 ? `<div class="live-stat live-stat-err"><span class="live-stat-k">错误</span><strong>${p.errors}</strong></div>` : ""}
+      </div>
+
+      <div class="detail-subsection">
+        <div class="detail-subhead">正在传输的文件（${transferring.length}）</div>
+        ${filesHtml}
+      </div>
+
+      ${
+        recentLogs
+          ? `<div class="detail-subsection">
+              <div class="detail-subhead">实时日志</div>
+              <pre class="live-log-tail" id="taskDetailLiveLogs">${esc(recentLogs)}</pre>
+            </div>`
+          : ""
+      }
+    `;
+
+    const newLogEl = $("taskDetailLiveLogs");
+    if (newLogEl) {
+      newLogEl.scrollTop = wasAtBottom ? newLogEl.scrollHeight : prevScrollTop;
+    }
+  }
+
+  function renderTaskDetailRuns() {
+    const card = $("taskDetailRunsCard");
+    if (!state.selectedTaskId) return;
+    const task = state.tasks.find((x) => x.id === state.selectedTaskId);
+    if (!task) return;
+
+    const runs = state.taskDetailRuns || [];
+    const totalCount = runs.length;
+    const okCount = runs.filter((r) => r.status === "success").length;
+    const totalBytes = runs.reduce((acc, r) => acc + Number(r.bytesTransferred || 0), 0);
+    const summaryText =
+      totalCount > 0
+        ? `最近 ${totalCount} 次 · 成功 ${okCount} 次 · 累计传输 ${formatBytes(totalBytes)}`
+        : "暂无执行记录";
+
+    const bodyHtml =
+      runs.length === 0
+        ? `<div class="empty-box" style="padding:28px 16px;">
+            <div class="empty-illus">${ICO.emptyLog}</div>
+            <div class="empty-title">暂无执行记录</div>
+            <p class="muted">点击上方「立即同步」或等待定时计划触发后，这里会展示该任务的每次执行明细</p>
+          </div>`
+        : `<div class="run-list">
+            ${runs
+              .map((r) => {
+                const dotCls =
+                  r.status === "success"
+                    ? "dot-ok"
+                    : r.status === "failed"
+                    ? "dot-err"
+                    : r.status === "running"
+                    ? "dot-warn"
+                    : "dot-muted";
+                return `
+                <div class="run-row">
+                  <div class="run-row-left">
+                    <span class="dot ${dotCls}"></span>
+                    <div>
+                      <div class="run-row-title">
+                        ${statusBadge(r.status)}
+                        <span class="badge badge-gray">${esc(triggerLabel(r.trigger))}</span>
+                        <span class="muted tabular" style="font-weight:400;">${esc(formatTime(r.startedAt))}</span>
+                      </div>
+                      <div class="run-row-meta">${esc(r.message || "无附加说明")}</div>
+                    </div>
+                  </div>
+                  <div class="run-row-right">
+                    <span>${formatBytes(r.bytesTransferred)} · ${r.filesTransferred} 文件</span>
+                    <span class="muted">${formatDuration(r.durationSec)}</span>
+                    <button class="btn btn-secondary btn-xs" data-view-log="${esc(r.id)}" data-log-name="${esc(r.taskName)}" type="button">查看日志</button>
+                  </div>
+                </div>`;
+              })
+              .join("")}
+          </div>`;
+
+    card.innerHTML = `
+      <div class="card-head" style="margin-bottom:10px;">
+        <div>
+          <h2>执行明细与历史记录</h2>
+          <p class="sub-hint tabular">${esc(summaryText)}</p>
+        </div>
+        <button class="btn btn-ghost btn-sm" data-refresh-task-runs="${esc(task.id)}" type="button">刷新</button>
+      </div>
+      ${bodyHtml}
+    `;
   }
 
   function renderRuns() {
@@ -1325,8 +1703,16 @@
       try {
         const p = JSON.parse(ev.data).progress;
         if (p) {
+          const isNewActive = !state.activeProgress.has(p.taskId);
           state.activeProgress.set(p.taskId, p);
           renderLiveProgress();
+          if (isNewActive) {
+            renderTasks();
+            if (state.selectedTaskId === p.taskId) {
+              renderTaskDetail();
+              loadTaskDetailRuns(p.taskId);
+            }
+          }
         }
       } catch (_) {}
     });
@@ -1386,7 +1772,19 @@
       })
     );
 
-    $("headerAuthBtn").addEventListener("click", openAuthModal);
+    $("headerAuthBtn").addEventListener("click", () => {
+      if (state.accounts.length === 0) {
+        openAuthModal();
+      } else {
+        switchTab("settings");
+        $("accountStripCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+    $("btnGoBindAccount").addEventListener("click", () => {
+      switchTab("settings");
+      $("accountStripCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    $("btnBackToTasks").addEventListener("click", closeTaskDetail);
     $("btnQuickGoogleLogin").addEventListener("click", startQuickGoogleLogin);
     $("btnQuickComplete").addEventListener("click", completeQuickGoogleLogin);
     $("quickCallbackInput").addEventListener("paste", () => {
@@ -1571,6 +1969,9 @@
       if (!window.confirm("清空所有已完成的历史日志吗？")) return;
       await api("runs", { method: "DELETE" });
       await loadRuns();
+      if (state.selectedTaskId) {
+        await loadTaskDetailRuns(state.selectedTaskId);
+      }
       toast("已清空", "ok");
     });
     $("logSearchInput").addEventListener("input", (ev) => {
@@ -1594,6 +1995,16 @@
       a.download = state.currentLogFilename;
       a.click();
       URL.revokeObjectURL(url);
+    });
+
+    // Keyboard activation for clickable task cards
+    document.body.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      const openCard = ev.target.closest?.("[data-open-task]");
+      if (openCard && ev.target === openCard) {
+        ev.preventDefault();
+        openTaskDetail(openCard.dataset.openTask);
+      }
     });
 
     // Delegated actions
@@ -1671,9 +2082,11 @@
       }
       const delTask = ev.target.closest("[data-del-task]");
       if (delTask) {
+        const delId = delTask.dataset.delTask;
         if (!window.confirm("确定删除该同步任务？（不会删除本地或云端文件）")) return;
         try {
-          await api(`tasks/${encodeURIComponent(delTask.dataset.delTask)}`, { method: "DELETE" });
+          await api(`tasks/${encodeURIComponent(delId)}`, { method: "DELETE" });
+          if (state.selectedTaskId === delId) closeTaskDetail();
           toast("任务已删除", "ok");
           await refreshDynamic();
         } catch (err) {
@@ -1710,6 +2123,12 @@
         }
         return;
       }
+      const refreshTaskRunsBtn = ev.target.closest("[data-refresh-task-runs]");
+      if (refreshTaskRunsBtn) {
+        await loadTaskDetailRuns(refreshTaskRunsBtn.dataset.refreshTaskRuns);
+        toast("执行记录已刷新", "ok");
+        return;
+      }
       const logBtn = ev.target.closest("[data-view-log]");
       if (logBtn) {
         $("logModalTitle").textContent = `日志 · ${logBtn.dataset.logName || ""}`;
@@ -1724,6 +2143,11 @@
         } catch (err) {
           $("logModalPre").textContent = `读取失败：${err.message}`;
         }
+        return;
+      }
+      const openCard = ev.target.closest("[data-open-task]");
+      if (openCard) {
+        openTaskDetail(openCard.dataset.openTask);
       }
     });
   }
