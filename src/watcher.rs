@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use globset::{Glob, GlobSet, GlobSetBuilder};
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -253,6 +253,19 @@ impl FileWatcher {
     }
 }
 
+fn add_glob_pattern(builder: &mut GlobSetBuilder, pat: &str) {
+    if let Ok(g) = GlobBuilder::new(pat).literal_separator(true).build() {
+        builder.add(g);
+    }
+}
+
+fn add_rclone_style_pattern(builder: &mut GlobSetBuilder, pat: &str, anchored: bool) {
+    add_glob_pattern(builder, pat);
+    if !anchored && !pat.starts_with("**/") {
+        add_glob_pattern(builder, &format!("**/{pat}"));
+    }
+}
+
 fn build_globset(patterns: &[String]) -> GlobSet {
     let mut builder = GlobSetBuilder::new();
     for raw in patterns {
@@ -260,27 +273,123 @@ fn build_globset(patterns: &[String]) -> GlobSet {
         if pat.is_empty() {
             continue;
         }
-        if let Ok(g) = Glob::new(pat) {
-            builder.add(g);
+        let anchored = pat.starts_with('/');
+        let body = pat.trim_start_matches('/');
+        if body.is_empty() {
+            continue;
         }
-        // Also match basename-only patterns like ".DS_Store" or "*.tmp" at any depth.
-        if !pat.contains('/') {
-            if let Ok(g) = Glob::new(&format!("**/{pat}")) {
-                builder.add(g);
+        if let Some(dir) = body.strip_suffix("/**") {
+            add_rclone_style_pattern(&mut builder, body, anchored);
+            let dir = dir.trim_end_matches('/');
+            if !dir.is_empty() {
+                // Also match inotify events emitted on the excluded directory itself
+                // (e.g. mkdir / rmdir / metadata change on `MobileBackup/PHY110/.@#local`).
+                add_rclone_style_pattern(&mut builder, dir, anchored);
             }
+        } else if body.ends_with('/') {
+            let dir = body.trim_end_matches('/');
+            if !dir.is_empty() {
+                add_rclone_style_pattern(&mut builder, &format!("{dir}/**"), anchored);
+                add_rclone_style_pattern(&mut builder, dir, anchored);
+            }
+        } else {
+            add_rclone_style_pattern(&mut builder, body, anchored);
         }
     }
     builder.build().unwrap_or_else(|_| GlobSet::empty())
 }
 
 fn is_excluded(rel: &Path, excludes: &GlobSet) -> bool {
-    if excludes.is_match(rel) {
-        return true;
-    }
-    if let Some(name) = rel.file_name() {
-        if excludes.is_match(name) {
-            return true;
+    excludes.is_match(rel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn excludes_fnos_and_nas_hidden_dirs_at_any_depth() {
+        let patterns = build_exclude_patterns(
+            &[
+                "nas_system".to_string(),
+                "macos_windows".to_string(),
+                "temp_files".to_string(),
+            ],
+            "",
+        );
+        let gs = build_globset(&patterns);
+
+        // Nested and root fnOS / NAS system paths must all be excluded.
+        let should_exclude = [
+            ".@#local",
+            ".@#local/trash/old.mp4",
+            "MobileBackup/PHY110/.@#local",
+            "MobileBackup/PHY110/.@#local/8c64ed3f-4c88-1234-5678-abcdef012345",
+            "MobileBackup/PHY110/.@#local/trash/2026/big.mov",
+            "Photos/.Recycle_bin/deleted.jpg",
+            "MobileBackup/.wfm_upload/chunk_01",
+            "MobileBackup/.wfm_upload_cache/tmp",
+            "Albums/2026/@eaDir/IMG_001.jpg/SYNOPHOTO_THUMB_M.jpg",
+            "Albums/#recycle/IMG_002.jpg",
+            "Albums/#snapshot/GMT+08-2026/IMG_003.jpg",
+            "nested/.Trash-1000/files/a.jpg",
+            "a/b/.DS_Store",
+            "a/b/._IMG_001.jpg",
+            "a/b/upload.tmp",
+            "a/b/video.part",
+        ];
+        for p in should_exclude {
+            assert!(
+                is_excluded(Path::new(p), &gs),
+                "expected path to be excluded: {p}"
+            );
+        }
+
+        // Normal user media files must never be excluded.
+        let should_keep = [
+            "MobileBackup/PHY110/2026/12/Screenshot_2026-12-28-11-27-42-67.jpg",
+            "MobileBackup/PHY110/local/photo.jpg",
+            "MobileBackup/PHY110/save_local1798197296204.jpg",
+            "MobileBackup/PHY110/.@#local_backup/real.jpg",
+            "PhotoLibrary/2026/IMG_20261229.heic",
+        ];
+        for p in should_keep {
+            assert!(
+                !is_excluded(Path::new(p), &gs),
+                "expected normal path NOT to be excluded: {p}"
+            );
         }
     }
-    false
+
+    #[test]
+    fn respects_anchored_trailing_slash_and_single_level_wildcards() {
+        let patterns = build_exclude_patterns(
+            &[],
+            "/cache/**\n/root.log\ntmp_dir/\nprivate/*.key\n**/deep_skip/**\n",
+        );
+        let gs = build_globset(&patterns);
+
+        // Anchored rules only match at sync root.
+        assert!(is_excluded(Path::new("cache"), &gs));
+        assert!(is_excluded(Path::new("cache/a/b.bin"), &gs));
+        assert!(!is_excluded(Path::new("sub/cache/a.bin"), &gs));
+
+        assert!(is_excluded(Path::new("root.log"), &gs));
+        assert!(!is_excluded(Path::new("sub/root.log"), &gs));
+
+        // Trailing-slash directory rule matches dir & nested contents anywhere.
+        assert!(is_excluded(Path::new("tmp_dir"), &gs));
+        assert!(is_excluded(Path::new("tmp_dir/a.txt"), &gs));
+        assert!(is_excluded(Path::new("a/b/tmp_dir"), &gs));
+        assert!(is_excluded(Path::new("a/b/tmp_dir/c/d.txt"), &gs));
+
+        // Single-segment wildcard `*` does not cross `/`.
+        assert!(is_excluded(Path::new("private/a.key"), &gs));
+        assert!(is_excluded(Path::new("x/private/a.key"), &gs));
+        assert!(!is_excluded(Path::new("private/sub/a.key"), &gs));
+
+        // Explicit `**/` prefix works at root and nested depths.
+        assert!(is_excluded(Path::new("deep_skip/file"), &gs));
+        assert!(is_excluded(Path::new("a/b/deep_skip/file"), &gs));
+    }
 }

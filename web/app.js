@@ -1509,7 +1509,7 @@
     $("excludePresetsContainer").innerHTML = presets
       .map(
         (p) => `
-      <div class="preset-item">
+      <div class="preset-item" title="${esc(p.description || "")}">
         <label class="check-row">
           <input type="checkbox" class="exclude-preset-cb" value="${esc(p.id)}" ${selSet.has(p.id) ? "checked" : ""} />
           <span>${esc(p.label)}</span>

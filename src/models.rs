@@ -496,8 +496,23 @@ pub const BUILTIN_EXCLUDE_PRESETS: &[ExcludePreset] = &[
     ExcludePreset {
         id: "nas_system",
         label: "NAS 与回收站元数据",
-        description: "忽略 @eaDir、#recycle、.Trash-*、.@__thumb 等系统索引与回收站目录",
-        patterns: &["@eaDir/**", "#recycle/**", ".Trash-*/**", ".@__thumb/**", "lost+found/**"],
+        description: "忽略 .@#local、.Recycle_bin、.wfm_upload*、@eaDir、#recycle、#snapshot、.Trash-*、.@__thumb 等飞牛与常见 NAS 系统/回收站目录",
+        patterns: &[
+            ".@#local/**",
+            ".Recycle_bin/**",
+            ".wfm_upload/**",
+            ".wfm_upload_cache/**",
+            "@eaDir/**",
+            "#recycle/**",
+            "#snapshot/**",
+            "@Recycle/**",
+            "@snapshot/**",
+            "@Recently-Snapshot/**",
+            "@tmp/**",
+            ".Trash-*/**",
+            ".@__thumb/**",
+            "lost+found/**",
+        ],
     },
     ExcludePreset {
         id: "macos_windows",
@@ -566,6 +581,24 @@ pub fn build_exclude_patterns(presets: &[String], custom: &str) -> Vec<String> {
     out
 }
 
+/// Formats exclude patterns as rclone `--filter-from` rules (`- <pattern>`).
+///
+/// Using `--filter-from` with an explicit `- ` prefix avoids rclone's comment parser
+/// silently discarding patterns that start with `#` or `;` (e.g. `#recycle/**`, `#snapshot/**`).
+pub fn format_rclone_filter_rules(patterns: &[String]) -> String {
+    let mut out = String::new();
+    for pat in patterns {
+        let trimmed = pat.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        out.push_str("- ");
+        out.push_str(trimmed);
+        out.push('\n');
+    }
+    out
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SseEventPayload {
@@ -576,4 +609,37 @@ pub struct SseEventPayload {
     pub run: Option<RunRecord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nas_system_preset_includes_fnos_hidden_dirs_and_formats_filter_rules() {
+        let patterns = build_exclude_patterns(
+            &["nas_system".to_string()],
+            "# user comment\n\n*.iso\n.@#local/**\n",
+        );
+        assert!(patterns.contains(&".@#local/**".to_string()));
+        assert!(patterns.contains(&".Recycle_bin/**".to_string()));
+        assert!(patterns.contains(&".wfm_upload/**".to_string()));
+        assert!(patterns.contains(&".wfm_upload_cache/**".to_string()));
+        assert!(patterns.contains(&"#recycle/**".to_string()));
+        assert!(patterns.contains(&"#snapshot/**".to_string()));
+        assert!(patterns.contains(&"*.iso".to_string()));
+        assert!(!patterns.iter().any(|p| p.starts_with("# user")));
+        // Deduplication preserves first occurrence only.
+        assert_eq!(
+            patterns.iter().filter(|p| p.as_str() == ".@#local/**").count(),
+            1
+        );
+
+        let rules = format_rclone_filter_rules(&patterns);
+        assert!(rules.contains("- .@#local/**\n"));
+        assert!(rules.contains("- #recycle/**\n"));
+        assert!(rules.contains("- #snapshot/**\n"));
+        assert!(rules.contains("- *.iso\n"));
+        assert!(rules.lines().all(|line| line.starts_with("- ")));
+    }
 }
