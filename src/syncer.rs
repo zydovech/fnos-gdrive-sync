@@ -16,6 +16,7 @@ use tracing::{error, info, warn};
 
 use crate::models::{
     LiveProgress, RunRecord, SseEventPayload, SyncTask, TransferItem, build_exclude_patterns,
+    format_rclone_filter_rules,
 };
 use crate::rclone::{RcloneClient, apply_proxy_env};
 use crate::store::{Store, new_short_id};
@@ -334,15 +335,18 @@ impl SyncManager {
             args.push("--dry-run".to_string());
         }
 
-        // Write temp exclude-from file if any exclude rules exist.
+        // Write temp filter-from file if any exclude rules exist.
+        // Using `--filter-from` with `- <pattern>` prevents rclone from treating patterns
+        // starting with `#` or `;` (e.g. `#recycle/**`, `#snapshot/**`) as comments.
         let exclude_patterns = build_exclude_patterns(&task.exclude_presets, &task.exclude_custom);
-        let exclude_file = if !exclude_patterns.is_empty() {
+        let filter_rules = format_rclone_filter_rules(&exclude_patterns);
+        let exclude_file = if !filter_rules.is_empty() {
             let p = self
                 .store
                 .data_dir()
-                .join(format!("exclude_{}.txt", rec.id));
-            if fs::write(&p, exclude_patterns.join("\n") + "\n").is_ok() {
-                args.push("--exclude-from".to_string());
+                .join(format!("filter_{}.txt", rec.id));
+            if fs::write(&p, filter_rules).is_ok() {
+                args.push("--filter-from".to_string());
                 args.push(p.to_string_lossy().to_string());
                 Some(p)
             } else {
