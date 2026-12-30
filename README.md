@@ -12,8 +12,9 @@
   1. **一键快捷授权（默认推荐）**：内置 `rclone` 官方认证 OAuth，打开直接点「使用 Google 账号授权登录」即可跳转 Google 同意授权，粘贴回调链接自动完成登录（也兼容本机直连免粘贴）。
   2. **高级方式（折叠可选）**：自有 Google Cloud OAuth 弹窗自动回调、`rclone authorize "drive"` Token 导入、Service Account 团队共享盘密钥导入。
 - **丰富的同步策略**：
+  - **真双向同步（`bisync`）**：支持在 Google Drive 或飞牛任意一端新增、删除照片、重命名文件或调整目录结构并双向互相同步；首次运行自动建立基线，内置跨目录移动/重命名零流量追踪（`--track-renames`）、双端冲突解决策略与单次最大删除比例防误删保护
   - 单向增量备份（`copy`：仅新增/更新，不删目标）与完全镜像（`sync`：支持云端回收站保护及 `--backup-dir` 归档）
-  - 双向支持方向配置：`飞牛 → Google Drive` 或 `Google Drive → 飞牛`
+  - 单向支持方向配置：`飞牛 → Google Drive` 或 `Google Drive → 飞牛`
   - 固定间隔 / 标准 5 段式 Cron 定时调度（带未来 5 次执行时间预览）
   - 基于 Linux `inotify` 的递归文件变动实时监控 + 可配置防抖延迟
   - 内置 NAS / macOS / Windows / 临时文件 / 开发缓存排除预设 + 自定义 glob 规则

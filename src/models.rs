@@ -364,8 +364,8 @@ pub struct SyncTask {
     pub name: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
-    pub direction: String, // upload | download
-    pub mode: String,      // copy | sync
+    pub direction: String, // upload | download | bidirectional
+    pub mode: String,      // copy | sync | bisync
     pub local_path: String,
     pub remote_id: String,
     #[serde(default)]
@@ -374,6 +374,12 @@ pub struct SyncTask {
     pub use_trash: bool,
     #[serde(default)]
     pub backup_dir: String,
+    #[serde(default)]
+    pub local_backup_dir: String,
+    #[serde(default = "default_conflict_resolve")]
+    pub conflict_resolve: String, // newer | larger | path1 | path2 | none
+    #[serde(default = "default_bisync_max_delete")]
+    pub bisync_max_delete: u32,
     #[serde(default)]
     pub exclude_presets: Vec<String>,
     #[serde(default)]
@@ -411,6 +417,12 @@ pub struct SyncTask {
 fn default_true() -> bool {
     true
 }
+fn default_conflict_resolve() -> String {
+    "newer".to_string()
+}
+fn default_bisync_max_delete() -> u32 {
+    50
+}
 fn default_schedule_type() -> String {
     "manual".to_string()
 }
@@ -421,6 +433,18 @@ fn default_debounce_sec() -> u32 {
     15
 }
 
+pub fn normalize_conflict_resolve(raw: &str) -> &'static str {
+    match raw.trim() {
+        "larger" => "larger",
+        "older" => "older",
+        "smaller" => "smaller",
+        "path1" => "path1",
+        "path2" => "path2",
+        "none" => "none",
+        _ => "newer",
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunRecord {
@@ -429,7 +453,7 @@ pub struct RunRecord {
     pub task_name: String,
     pub direction: String,
     pub mode: String,
-    pub trigger: String, // manual | schedule | watch | dry_run
+    pub trigger: String, // manual | schedule | watch | dry_run | resync
     pub dry_run: bool,
     pub status: String, // running | success | failed | canceled
     pub started_at: DateTime<Utc>,
@@ -439,6 +463,10 @@ pub struct RunRecord {
     pub bytes_transferred: i64,
     pub total_bytes: i64,
     pub files_transferred: i64,
+    #[serde(default)]
+    pub files_deleted: i64,
+    #[serde(default)]
+    pub files_renamed: i64,
     pub files_checked: i64,
     pub errors: i64,
     #[serde(default)]
@@ -474,6 +502,10 @@ pub struct LiveProgress {
     pub eta: Option<f64>,
     pub transfers: i64,
     pub total_transfers: i64,
+    #[serde(default)]
+    pub deletes: i64,
+    #[serde(default)]
+    pub renames: i64,
     pub checks: i64,
     pub total_checks: i64,
     pub errors: i64,

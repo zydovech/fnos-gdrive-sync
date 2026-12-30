@@ -27,6 +27,7 @@ use crate::fnos_api::FnosOpenApiClient;
 use crate::models::{
     APP_DISPLAY_NAME, APP_NAME, APP_VERSION, BUILTIN_EXCLUDE_PRESETS, GlobalSettings,
     OAUTH_REDIRECT_URI, ProxyConfig, RemoteAccount, RemoteAccountView, SyncTask,
+    normalize_conflict_resolve,
 };
 use crate::quick_oauth::QuickOAuthManager;
 use crate::rclone::{
@@ -36,7 +37,7 @@ use crate::rclone::{
 };
 use crate::scheduler::{Scheduler, parse_cron_expr, preview_cron_next};
 use crate::store::{Store, atomic_write_file, new_short_id};
-use crate::syncer::SyncManager;
+use crate::syncer::{RunOptions, SyncManager};
 use crate::updater::Updater;
 use crate::watcher::FileWatcher;
 
@@ -1131,6 +1132,7 @@ struct TaskListItem {
     #[serde(flatten)]
     task: SyncTask,
     running: bool,
+    bisync_initialized: bool,
     account_name: String,
     local_semantic_path: String,
 }
@@ -1146,6 +1148,8 @@ async fn api_list_tasks(State(state): State<Arc<AppState>>) -> impl IntoResponse
         .map(|mut t| {
             t.next_run_at = state.scheduler.next_run_for(&t.id);
             let running = state.syncer.is_task_running(&t.id);
+            let bisync_initialized =
+                t.mode == "bisync" && state.store.has_bisync_baseline(&t.id);
             let account_name = accounts
                 .iter()
                 .find(|a| a.id == t.remote_id)
@@ -1158,6 +1162,7 @@ async fn api_list_tasks(State(state): State<Arc<AppState>>) -> impl IntoResponse
             TaskListItem {
                 task: t,
                 running,
+                bisync_initialized,
                 account_name,
                 local_semantic_path,
             }
@@ -1171,22 +1176,78 @@ fn validate_task_input(state: &AppState, task: &mut SyncTask) -> Result<(), Stri
     if task.name.is_empty() {
         return Err("请填写任务名称".to_string());
     }
-    if task.direction != "upload" && task.direction != "download" {
-        return Err("同步方向仅支持 upload（上传到 Google Drive）或 download（从 Google Drive 拉取）".to_string());
+    if task.mode != "copy" && task.mode != "sync" && task.mode != "bisync" {
+        return Err(
+            "同步模式仅支持 copy（增量备份）、sync（完全镜像）或 bisync（双向同步）".to_string(),
+        );
     }
-    if task.mode != "copy" && task.mode != "sync" {
-        return Err("同步模式仅支持 copy（增量备份）或 sync（完全镜像）".to_string());
+    if task.mode == "bisync" {
+        task.direction = "bidirectional".to_string();
+    } else if task.direction != "upload" && task.direction != "download" {
+        return Err(
+            "同步方向仅支持 upload（上传到 Google Drive）或 download（从 Google Drive 拉取）"
+                .to_string(),
+        );
     }
     if state.store.get_account(&task.remote_id).is_none() {
         return Err("请先选择有效的 Google Drive 账号".to_string());
     }
-    let must_exist = task.direction == "upload";
+    let must_exist = task.direction == "upload" && task.mode != "bisync";
     let resolved = state
         .store
         .validate_local_path(&task.local_path, must_exist)
         .map_err(|e| e.to_string())?;
+    if !must_exist {
+        fs::create_dir_all(&resolved)
+            .map_err(|e| format!("创建飞牛本地同步目录失败: {e}"))?;
+    }
     task.local_path = resolved.to_string_lossy().to_string();
     task.remote_path = task.remote_path.trim().trim_matches('/').to_string();
+    task.backup_dir = task.backup_dir.trim().trim_matches('/').to_string();
+    task.local_backup_dir = task.local_backup_dir.trim().to_string();
+    task.conflict_resolve = normalize_conflict_resolve(&task.conflict_resolve).to_string();
+    task.bisync_max_delete = if task.bisync_max_delete == 0 {
+        50
+    } else {
+        task.bisync_max_delete.clamp(10, 100)
+    };
+
+    if task.mode == "bisync" {
+        if !task.local_backup_dir.is_empty() {
+            let valid_local_bdir = state
+                .store
+                .validate_local_path(&task.local_backup_dir, false)
+                .map_err(|e| format!("飞牛本地删除归档目录无效：{e}"))?;
+            if valid_local_bdir == resolved
+                || valid_local_bdir.starts_with(&resolved)
+                || resolved.starts_with(&valid_local_bdir)
+            {
+                return Err(
+                    "飞牛本地删除归档目录不能与同步目录相同或互为子目录（请选择平级的其他授权文件夹）"
+                        .to_string(),
+                );
+            }
+            task.local_backup_dir = valid_local_bdir.to_string_lossy().to_string();
+        }
+        if !task.backup_dir.is_empty() {
+            if task.remote_path.is_empty() {
+                return Err(
+                    "双向同步启用「云端删除归档目录」时，云端同步目录不能为根目录（请指定具体云端子目录）"
+                        .to_string(),
+                );
+            }
+            let rp_prefix = format!("{}/", task.remote_path);
+            let bd_prefix = format!("{}/", task.backup_dir);
+            if task.remote_path == task.backup_dir
+                || task.backup_dir.starts_with(&rp_prefix)
+                || task.remote_path.starts_with(&bd_prefix)
+            {
+                return Err(
+                    "云端删除归档目录不能与云端同步目录相同或互为子目录".to_string(),
+                );
+            }
+        }
+    }
 
     if task.schedule_type == "cron" {
         parse_cron_expr(&task.cron_expr).map_err(|e| e.to_string())?;
@@ -1198,8 +1259,8 @@ fn validate_task_input(state: &AppState, task: &mut SyncTask) -> Result<(), Stri
         task.schedule_type = "manual".to_string();
     }
 
-    if task.direction == "download" {
-        // Real-time fsnotify watch only applies to NAS -> Google Drive direction.
+    if task.direction == "download" && task.mode != "bisync" {
+        // Real-time fsnotify watch only applies to NAS -> Google Drive or bidirectional tasks.
         task.watch_enabled = false;
     }
     Ok(())
@@ -1274,6 +1335,10 @@ async fn api_delete_task(
 struct RunTaskReq {
     #[serde(default)]
     dry_run: bool,
+    #[serde(default)]
+    resync: bool,
+    #[serde(default)]
+    force: bool,
 }
 
 async fn api_run_task(
@@ -1282,10 +1347,18 @@ async fn api_run_task(
     payload: Option<Json<RunTaskReq>>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     sync_fnos_roots(&state).await;
-    let dry_run = payload.map(|p| p.dry_run).unwrap_or(false);
+    let req = payload.map(|p| p.0).unwrap_or_default();
     let rec = state
         .syncer
-        .start_task(&id, "manual", dry_run)
+        .start_task_with_options(
+            &id,
+            "manual",
+            RunOptions {
+                dry_run: req.dry_run,
+                resync: req.resync,
+                force: req.force,
+            },
+        )
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
     Ok(Json(json!({ "run": rec })))
 }

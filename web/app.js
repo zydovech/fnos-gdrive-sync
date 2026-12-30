@@ -49,6 +49,7 @@
     cloudPlain: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`,
     arrowRight: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>`,
     arrowLeft: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>`,
+    arrowBoth: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg>`,
     chevronRight: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
     play: `<svg class="ico ico-xs" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4.75a.75.75 0 0 1 1.14-.64l11.5 7.25a.75.75 0 0 1 0 1.28l-11.5 7.25A.75.75 0 0 1 6 19.25V4.75Z"/></svg>`,
     stop: `<svg class="ico ico-xs" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.2"/></svg>`,
@@ -153,7 +154,43 @@
   }
 
   function triggerLabel(t) {
-    return { manual: "手动", schedule: "定时", watch: "实时", dry_run: "试运行" }[t] || t;
+    return (
+      {
+        manual: "手动",
+        schedule: "定时",
+        watch: "实时",
+        dry_run: "试运行",
+        resync: "重建基线",
+      }[t] || t
+    );
+  }
+
+  function modeLabel(mode) {
+    if (mode === "bisync") return "双向同步";
+    if (mode === "sync") return "完全镜像";
+    return "增量备份";
+  }
+
+  function conflictResolveLabel(val) {
+    return (
+      {
+        newer: "保留较新修改",
+        larger: "保留较大文件",
+        path2: "Google Drive 云端优先",
+        path1: "飞牛本地优先",
+        none: "两份均保留 (.conflict)",
+      }[val] || "保留较新修改"
+    );
+  }
+
+  function routeArrowForTask(t) {
+    if (t.mode === "bisync") return ICO.arrowBoth;
+    return t.direction === "download" ? ICO.arrowLeft : ICO.arrowRight;
+  }
+
+  function routeTitleForTask(t) {
+    if (t.mode === "bisync") return "飞牛与 Google Drive 双向同步";
+    return t.direction === "download" ? "从云端下载到飞牛" : "从飞牛上传到云端";
   }
 
   function isRawLanIP(hostname) {
@@ -529,7 +566,7 @@
 
     let heroKicker = `云端同步就绪 · ${state.tasks.length} 个任务`;
     let heroTitle = "创建首个同步任务";
-    let heroSub = "选择飞牛 NAS 文件夹，即可增量备份或实时镜像到 Google Drive";
+    let heroSub = "选择飞牛 NAS 文件夹，即可增量备份、单向镜像或双向同步到 Google Drive";
     let heroBtns = `<button class="btn btn-primary hero-primary-btn" id="dashHeroNewTask" type="button">${ICO.plus}<span>新建同步任务</span></button>`;
 
     if (activeFirst) {
@@ -544,7 +581,7 @@
       heroKicker = `主要任务 · 共 ${state.tasks.length} 个任务`;
       heroTitle = primaryTask.name;
       const parts = [
-        primaryTask.mode === "sync" ? "完全镜像" : "增量备份",
+        modeLabel(primaryTask.mode),
         formatScheduleSummary(primaryTask),
       ];
       if (primaryTask.watchEnabled && primaryTask.enabled) parts.push("实时监控");
@@ -893,6 +930,8 @@
             <div class="live-metrics tabular">
               <span>${formatBytes(p.bytes)} / ${formatBytes(p.totalBytes)}</span>
               <span>文件 ${p.transfers}/${p.totalTransfers}</span>
+              ${p.renames > 0 ? `<span>移动 ${p.renames}</span>` : ""}
+              ${p.deletes > 0 ? `<span>删除 ${p.deletes}</span>` : ""}
               ${p.eta != null && p.eta >= 0 ? `<span>剩余 ${formatDuration(p.eta)}</span>` : ""}
             </div>
             ${curFile ? `<div class="live-file-strip">${ICO.file}<span class="ellipsis mono">${esc(curFile)}</span></div>` : ""}
@@ -934,7 +973,7 @@
         <div class="card empty-box">
           <div class="empty-illus">${ICO.emptyFolder}</div>
           <div class="empty-title">暂无同步任务</div>
-          <p class="muted">选择飞牛中的文件夹，一键备份或同步到 Google Drive</p>
+          <p class="muted">选择飞牛中的文件夹，一键备份或双向同步到 Google Drive</p>
           <button class="btn btn-primary" id="btnEmptyNewTask" type="button">${ICO.plus}<span>新建同步任务</span></button>
         </div>`;
       return;
@@ -943,7 +982,9 @@
     list.innerHTML = state.tasks
       .map((t) => {
         const running = t.running || state.activeProgress.has(t.id);
-        const arrow = t.direction === "download" ? ICO.arrowLeft : ICO.arrowRight;
+        const arrow = routeArrowForTask(t);
+        const modeCls =
+          t.mode === "bisync" ? "is-purple" : t.mode === "sync" ? "is-amber" : "is-blue";
         const schedTag =
           t.scheduleType === "cron"
             ? `<span class="meta-tag is-mono">Cron ${esc(t.cronExpr)}</span>`
@@ -966,7 +1007,8 @@
                 ${stateBadge}
               </div>
               <div class="task-tags">
-                <span class="meta-tag ${t.mode === "sync" ? "is-amber" : "is-blue"}">${t.mode === "sync" ? "完全镜像" : "增量备份"}</span>
+                <span class="meta-tag ${modeCls}">${esc(modeLabel(t.mode))}</span>
+                ${t.mode === "bisync" && !t.bisyncInitialized ? '<span class="meta-tag">待建基线</span>' : ""}
                 ${t.watchEnabled && t.enabled ? '<span class="meta-tag is-green"><span class="dot dot-ok"></span>实时监控</span>' : ""}
                 ${schedTag}
               </div>
@@ -979,7 +1021,7 @@
               <span class="route-dot local" aria-hidden="true">${ICO.folderPlain}</span>
               <span class="route-path">${esc(t.localSemanticPath || t.localPath)}</span>
             </div>
-            <span class="route-arrow" title="${t.direction === "download" ? "从云端下载到飞牛" : "从飞牛上传到云端"}">${arrow}</span>
+            <span class="route-arrow" title="${esc(routeTitleForTask(t))}">${arrow}</span>
             <div class="route-node">
               <span class="route-dot cloud" aria-hidden="true">${ICO.cloudPlain}</span>
               <span class="route-path">${esc(remoteDisplay)}</span>
@@ -1081,13 +1123,38 @@
     syncTaskViewVisibility();
 
     const running = task.running || state.activeProgress.has(task.id);
-    const arrow = task.direction === "download" ? ICO.arrowLeft : ICO.arrowRight;
-    const modeTag =
-      task.mode === "sync"
-        ? '<span class="badge badge-amber">完全镜像</span>'
-        : '<span class="badge badge-blue">增量备份</span>';
+    const isBisync = task.mode === "bisync";
+    const arrow = routeArrowForTask(task);
+    const modeTag = isBisync
+      ? `<span class="badge badge-purple">双向同步</span>${task.bisyncInitialized ? '<span class="badge badge-green">基线已就绪</span>' : '<span class="badge badge-amber">待首次建立基线</span>'}`
+      : task.mode === "sync"
+      ? '<span class="badge badge-amber">完全镜像</span>'
+      : '<span class="badge badge-blue">增量备份</span>';
     const remoteDisplay = `${task.accountName}${task.remotePath ? ` / ${task.remotePath}` : " / 根目录"}`;
     const localLabel = task.localSemanticPath || task.localPath;
+
+    let errorActionsHtml = "";
+    if (!running && isBisync && task.lastStatus === "failed" && task.lastError) {
+      const err = task.lastError;
+      const canForce =
+        err.includes("强制放行本次变更") ||
+        err.includes("too many deletes") ||
+        err.includes("all files were changed");
+      const needResync =
+        err.includes("重建双向基线") || err.includes("--resync");
+      if (canForce) {
+        errorActionsHtml = `
+          <div class="detail-error-actions">
+            <button class="btn btn-danger btn-xs" data-force-task="${esc(task.id)}" type="button">强制放行本次变更</button>
+            <button class="btn btn-secondary btn-xs" data-resync-task="${esc(task.id)}" type="button">重建双向基线（合并两端不删文件）</button>
+          </div>`;
+      } else if (needResync) {
+        errorActionsHtml = `
+          <div class="detail-error-actions">
+            <button class="btn btn-primary btn-xs" data-resync-task="${esc(task.id)}" type="button">立即重建双向基线</button>
+          </div>`;
+      }
+    }
 
     $("taskDetailHeader").innerHTML = `
       <div class="detail-head-top">
@@ -1104,7 +1171,8 @@
             running
               ? `<button class="btn btn-danger btn-sm" data-stop-task="${esc(task.id)}" type="button">${ICO.stop}<span>停止同步</span></button>`
               : `<button class="btn btn-primary btn-sm" data-run-task="${esc(task.id)}" type="button">${ICO.play}<span>立即同步</span></button>
-                 <button class="btn btn-secondary btn-sm" data-dry-task="${esc(task.id)}" type="button" title="模拟运行不修改文件">试运行</button>`
+                 <button class="btn btn-secondary btn-sm" data-dry-task="${esc(task.id)}" type="button" title="模拟运行不修改文件">试运行</button>
+                 ${isBisync ? `<button class="btn btn-secondary btn-sm" data-resync-task="${esc(task.id)}" type="button" title="合并两端现有文件并重新建立双向基线（不删文件）">重建基线</button>` : ""}`
           }
           <button class="btn btn-secondary btn-sm" data-edit-task="${esc(task.id)}" type="button">${ICO.edit}<span>编辑</span></button>
           <button class="btn btn-danger-soft btn-sm btn-icon-label" data-del-task="${esc(task.id)}" type="button" aria-label="删除任务">${ICO.trash}<span class="hide-xs">删除</span></button>
@@ -1116,7 +1184,7 @@
           <span class="route-dot local" aria-hidden="true">${ICO.folderPlain}</span>
           <span class="route-path">${esc(localLabel)}</span>
         </div>
-        <span class="route-arrow" title="${task.direction === "download" ? "从云端下载到飞牛" : "从飞牛上传到云端"}">${arrow}</span>
+        <span class="route-arrow" title="${esc(routeTitleForTask(task))}">${arrow}</span>
         <div class="route-node">
           <span class="route-dot cloud" aria-hidden="true">${ICO.cloudPlain}</span>
           <span class="route-path">${esc(remoteDisplay)}</span>
@@ -1129,7 +1197,7 @@
       }
       ${
         task.lastStatus === "failed" && task.lastError
-          ? `<div class="detail-error-box"><strong>上次同步失败：</strong>${esc(task.lastError)}</div>`
+          ? `<div class="detail-error-box"><strong>上次同步失败：</strong>${esc(task.lastError)}${errorActionsHtml}</div>`
           : ""
       }
     `;
@@ -1156,8 +1224,28 @@
 
     const safetyText =
       task.useTrash !== false
-        ? "删除时移入 Google Drive 回收站"
-        : "直接永久删除（不进回收站）";
+        ? "云端删除移入 Google Drive 回收站"
+        : "云端直接永久删除（不进回收站）";
+
+    const dirDisplay = isBisync
+      ? "飞牛 NAS ⇄ Google Drive（双向互传）"
+      : task.direction === "download"
+      ? "Google Drive → 飞牛 NAS"
+      : "飞牛 NAS → Google Drive";
+    const modeDisplay = isBisync
+      ? "双向同步（增删、重命名与目录移动互相同步）"
+      : task.mode === "sync"
+      ? "完全镜像（单向同步删除）"
+      : "增量备份（单向只增不删）";
+
+    const safetyParts = [safetyText];
+    if (isBisync) {
+      safetyParts.push(`单次最大删除上限 ${task.bisyncMaxDelete || 50}%`);
+      if (task.localBackupDir) safetyParts.push(`飞牛归档 ${task.localBackupDir}`);
+      if (task.backupDir) safetyParts.push(`云端归档 ${task.backupDir}`);
+    } else if (task.mode === "sync" && task.backupDir) {
+      safetyParts.push(`归档目录 ${task.backupDir}`);
+    }
 
     $("taskDetailConfigCard").innerHTML = `
       <div class="card-head" style="margin-bottom:14px;">
@@ -1167,12 +1255,24 @@
       <div class="detail-grid">
         <div class="detail-kv">
           <span class="detail-k">同步方向</span>
-          <span class="detail-v">${task.direction === "download" ? "Google Drive → 飞牛 NAS" : "飞牛 NAS → Google Drive"}</span>
+          <span class="detail-v">${esc(dirDisplay)}</span>
         </div>
         <div class="detail-kv">
           <span class="detail-k">同步模式</span>
-          <span class="detail-v">${task.mode === "sync" ? "完全镜像（同步删除）" : "增量备份（只增不删）"}</span>
+          <span class="detail-v">${esc(modeDisplay)}</span>
         </div>
+        ${
+          isBisync
+            ? `<div class="detail-kv">
+                 <span class="detail-k">双向基线状态</span>
+                 <span class="detail-v">${task.bisyncInitialized ? "已建立（自动追踪双端删改与移动）" : "待首次运行自动建立基线"}</span>
+               </div>
+               <div class="detail-kv">
+                 <span class="detail-k">双端冲突策略</span>
+                 <span class="detail-v">${esc(conflictResolveLabel(task.conflictResolve))}</span>
+               </div>`
+            : ""
+        }
         <div class="detail-kv">
           <span class="detail-k">定时策略</span>
           <span class="detail-v">${esc(formatScheduleSummary(task))}</span>
@@ -1202,8 +1302,8 @@
           <span class="detail-v tabular">${task.transfers > 0 ? `${task.transfers}（单任务覆盖）` : `跟随全局（${globalTransfers}）`}</span>
         </div>
         <div class="detail-kv detail-kv-mobile-wide">
-          <span class="detail-k">云端防误删</span>
-          <span class="detail-v">${esc(safetyText)}${task.mode === "sync" && task.backupDir ? ` · 归档目录 ${esc(task.backupDir)}` : ""}</span>
+          <span class="detail-k">防误删与归档</span>
+          <span class="detail-v">${esc(safetyParts.join(" · "))}</span>
         </div>
         <div class="detail-kv detail-kv-wide">
           <span class="detail-k">排除规则</span>
@@ -1272,6 +1372,8 @@
         <div class="live-stat"><span class="live-stat-k">传输量</span><strong>${formatBytes(p.bytes)} / ${formatBytes(p.totalBytes)}</strong></div>
         <div class="live-stat"><span class="live-stat-k">速度</span><strong>${formatSpeed(p.speed)}</strong></div>
         <div class="live-stat"><span class="live-stat-k">文件</span><strong>${p.transfers}/${p.totalTransfers}</strong></div>
+        ${p.renames > 0 ? `<div class="live-stat"><span class="live-stat-k">已移动</span><strong>${p.renames}</strong></div>` : ""}
+        ${p.deletes > 0 ? `<div class="live-stat"><span class="live-stat-k">已删除</span><strong>${p.deletes}</strong></div>` : ""}
         <div class="live-stat"><span class="live-stat-k">已核对</span><strong>${p.checks}/${p.totalChecks}</strong></div>
         <div class="live-stat"><span class="live-stat-k">${p.eta != null && p.eta >= 0 ? "预计剩余" : "已耗时"}</span><strong>${p.eta != null && p.eta >= 0 ? formatDuration(p.eta) : formatDuration(p.elapsedTime)}</strong></div>
         ${p.errors > 0 ? `<div class="live-stat live-stat-err"><span class="live-stat-k">错误</span><strong>${p.errors}</strong></div>` : ""}
@@ -1296,6 +1398,13 @@
     if (newLogEl) {
       newLogEl.scrollTop = wasAtBottom ? newLogEl.scrollHeight : prevScrollTop;
     }
+  }
+
+  function formatRunFileStats(r) {
+    const parts = [`${r.filesTransferred || 0} 文件`];
+    if (r.filesRenamed > 0) parts.push(`${r.filesRenamed} 移动`);
+    if (r.filesDeleted > 0) parts.push(`${r.filesDeleted} 删除`);
+    return parts.join(" · ");
   }
 
   function renderTaskDetailRuns() {
@@ -1346,7 +1455,7 @@
                   </div>
                   <div class="run-row-right">
                     <div class="run-stats tabular">
-                      <span>${formatBytes(r.bytesTransferred)} · ${r.filesTransferred} 文件</span>
+                      <span>${formatBytes(r.bytesTransferred)} · ${esc(formatRunFileStats(r))}</span>
                       <span class="muted">${formatDuration(r.durationSec)}</span>
                     </div>
                     <button class="btn btn-secondary btn-xs" data-view-log="${esc(r.id)}" data-log-name="${esc(r.taskName)}" type="button">查看日志</button>
@@ -1406,7 +1515,7 @@
               </div>
               <div class="run-row-right">
                 <div class="run-stats tabular">
-                  <span>${formatBytes(r.bytesTransferred)} · ${r.filesTransferred} 文件</span>
+                  <span>${formatBytes(r.bytesTransferred)} · ${esc(formatRunFileStats(r))}</span>
                   <span class="muted">${formatDuration(r.durationSec)}</span>
                 </div>
                 <button class="btn btn-secondary btn-xs" data-view-log="${esc(r.id)}" data-log-name="${esc(r.taskName)}" type="button">查看日志</button>
@@ -1761,21 +1870,16 @@
   function setTaskDirection(dir) {
     const clean = dir === "download" ? "download" : "upload";
     $("taskDirection").value = clean;
-    $("dirSwapLabel").textContent =
-      clean === "download" ? "下载到飞牛 NAS" : "上传到 Google Drive";
-    const arrow = $("dirArrowIcon");
-    if (arrow) {
-      arrow.innerHTML =
-        clean === "download"
-          ? `<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>`
-          : `<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>`;
-    }
+    $("taskDirection").dataset.lastOneWayDir = clean;
     updateTaskModalVisibility();
   }
 
   function setTaskMode(mode) {
-    const clean = mode === "sync" ? "sync" : "copy";
+    const clean = ["copy", "sync", "bisync"].includes(mode) ? mode : "copy";
     $("taskMode").value = clean;
+    if (clean !== "bisync" && $("taskDirection").value === "bidirectional") {
+      $("taskDirection").value = $("taskDirection").dataset.lastOneWayDir || "upload";
+    }
     document.querySelectorAll("#taskModeCards .mode-card").forEach((card) => {
       card.classList.toggle("active", card.dataset.mode === clean);
     });
@@ -1802,14 +1906,49 @@
   function updateTaskModalVisibility() {
     const dir = $("taskDirection").value || "upload";
     const mode = $("taskMode").value || "copy";
+    const isBisync = mode === "bisync";
     const sched = $("taskScheduleType").value || "manual";
     const watchOn = $("taskWatchEnabled").checked;
 
-    $("syncSafetyBox").classList.toggle("hidden", mode !== "sync");
+    const swapBtn = $("btnToggleDirection");
+    const arrow = $("dirArrowIcon");
+    if (isBisync) {
+      swapBtn?.classList.add("is-bisync");
+      $("dirSwapLabel").textContent = "飞牛与 Google Drive 双向同步";
+      if (arrow) {
+        arrow.innerHTML = `<path d="m7 8 3-3 3 3"/><path d="M10 5v13"/><path d="m17 16-3 3-3-3"/><path d="M14 19V6"/>`;
+      }
+    } else {
+      swapBtn?.classList.remove("is-bisync");
+      $("dirSwapLabel").textContent =
+        dir === "download" ? "下载到飞牛 NAS" : "上传到 Google Drive";
+      if (arrow) {
+        arrow.innerHTML =
+          dir === "download"
+            ? `<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>`
+            : `<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>`;
+      }
+    }
+
+    $("bisyncNoticeBox")?.classList.toggle("hidden", !isBisync);
+    $("syncSafetyBox").classList.toggle("hidden", mode !== "sync" && !isBisync);
+    $("bisyncAdvancedBox")?.classList.toggle("hidden", !isBisync);
+    if ($("taskBackupDirLabel")) {
+      $("taskBackupDirLabel").textContent = isBisync
+        ? "云端删除归档目录（可选，不可与云端同步目录重叠）"
+        : "删除归档目录（可选）";
+    }
     $("intervalGroup").classList.toggle("hidden", sched !== "interval");
     $("cronGroup").classList.toggle("hidden", sched !== "cron");
-    $("watchOptionRow").classList.toggle("hidden", dir !== "upload");
-    $("watchDebounceBox").classList.toggle("hidden", !watchOn || dir !== "upload");
+
+    const canWatch = isBisync || dir === "upload";
+    $("watchOptionRow").classList.toggle("hidden", !canWatch);
+    if ($("watchOptionSub")) {
+      $("watchOptionSub").textContent = isBisync
+        ? "检测到飞牛本地增删或目录移动后自动触发双向同步"
+        : "检测到本地文件增改后自动触发上传";
+    }
+    $("watchDebounceBox").classList.toggle("hidden", !watchOn || !canWatch);
   }
 
   function updateTaskLocalHint(rawPath, semanticPath = "") {
@@ -1843,8 +1982,8 @@
     }
     const initLocal = task?.localPath || prefill?.localPath || state.systemInfo?.allowedRoots?.[0] || "";
     const initSemantic = task?.localSemanticPath || prefill?.semanticPath || "";
-    const dir = task?.direction || "upload";
     const mode = task?.mode || "copy";
+    const dir = task?.direction === "download" ? "download" : "upload";
 
     $("taskModalTitle").textContent = task ? "编辑同步任务" : "新建同步任务";
     $("taskId").value = task?.id || "";
@@ -1856,6 +1995,9 @@
     $("taskRemotePath").value = task?.remotePath || "";
     $("taskUseTrash").checked = task ? !!task.useTrash : true;
     $("taskBackupDir").value = task?.backupDir || "";
+    $("taskLocalBackupDir").value = task?.localBackupDir || "";
+    $("taskConflictResolve").value = task?.conflictResolve || "newer";
+    $("taskBisyncMaxDelete").value = String(task?.bisyncMaxDelete || 50);
     $("taskCronExpr").value = task?.cronExpr || "0 3 * * *";
     $("taskWatchEnabled").checked = !!task?.watchEnabled;
     $("taskWatchDebounce").value = String(task?.watchDebounceSec || 15);
@@ -1878,8 +2020,9 @@
 
   async function saveTaskFromModal() {
     const id = $("taskId").value;
-    const direction = $("taskDirection").value || "upload";
     const mode = $("taskMode").value || "copy";
+    const direction =
+      mode === "bisync" ? "bidirectional" : $("taskDirection").value || "upload";
     const localPath = $("taskLocalPath").value.trim();
     const excludePresets = Array.from(document.querySelectorAll(".exclude-preset-cb:checked")).map(
       (cb) => cb.value
@@ -1889,7 +2032,9 @@
     if (!name && localPath) {
       const hintText = $("taskLocalSemanticHint")?.textContent?.trim() || "";
       const folder = (hintText || localPath).split("/").filter(Boolean).pop();
-      name = folder ? `${folder}${mode === "sync" ? " 镜像" : " 备份"}` : "Google Drive 同步";
+      const suffix =
+        mode === "bisync" ? " 双向同步" : mode === "sync" ? " 镜像" : " 备份";
+      name = folder ? `${folder}${suffix}` : "Google Drive 同步";
     }
 
     const payload = {
@@ -1902,6 +2047,9 @@
       remotePath: $("taskRemotePath").value.trim(),
       useTrash: $("taskUseTrash").checked,
       backupDir: $("taskBackupDir").value.trim(),
+      localBackupDir: $("taskLocalBackupDir").value.trim(),
+      conflictResolve: $("taskConflictResolve").value || "newer",
+      bisyncMaxDelete: Number($("taskBisyncMaxDelete").value) || 50,
       excludePresets,
       excludeCustom: $("taskExcludeCustom").value,
       scheduleType: $("taskScheduleType").value,
@@ -2006,18 +2154,22 @@
     }
   }
 
-  async function openLocalPicker() {
+  async function openLocalPicker(targetInputId = "taskLocalPath") {
+    const cleanTarget = typeof targetInputId === "string" ? targetInputId : "taskLocalPath";
     state.picker = {
       mode: "local",
       remoteId: "",
       currentPath: "",
       parentPath: null,
-      targetInputId: "taskLocalPath",
+      targetInputId: cleanTarget,
     };
-    $("pickerTitle").textContent = "浏览飞牛已授权文件夹";
+    $("pickerTitle").textContent =
+      cleanTarget === "taskLocalBackupDir"
+        ? "选择飞牛本地删除归档目录"
+        : "浏览飞牛已授权文件夹";
     $("btnPickerAddFnos").classList.remove("hidden");
     $("pickerModal").classList.remove("hidden");
-    const cur = $("taskLocalPath").value.trim();
+    const cur = $(cleanTarget)?.value.trim() || "";
     if (cur) await loadPickerPath(cur);
     else await loadLocalRoots();
   }
@@ -2413,9 +2565,13 @@
     // Task controls
     $("btnNewTask").addEventListener("click", () => openTaskModal(null));
     $("btnSaveTask").addEventListener("click", saveTaskFromModal);
-    $("btnToggleDirection").addEventListener("click", () =>
-      setTaskDirection($("taskDirection").value === "download" ? "upload" : "download")
-    );
+    $("btnToggleDirection").addEventListener("click", () => {
+      if ($("taskMode").value === "bisync") {
+        toast("双向同步模式下飞牛与 Google Drive 双向互传，无需切换单向箭头");
+        return;
+      }
+      setTaskDirection($("taskDirection").value === "download" ? "upload" : "download");
+    });
     document.querySelectorAll("#taskModeCards .mode-card").forEach((card) =>
       card.addEventListener("click", () => setTaskMode(card.dataset.mode))
     );
@@ -2445,12 +2601,18 @@
           updateTaskLocalHint(path, semantic);
           if (!$("taskName").value.trim()) {
             const folder = (semantic || path).split("/").filter(Boolean).pop();
-            if (folder) $("taskName").value = `${folder} 备份`;
+            const mode = $("taskMode").value || "copy";
+            const suffix =
+              mode === "bisync" ? " 双向同步" : mode === "sync" ? " 镜像" : " 备份";
+            if (folder) $("taskName").value = `${folder}${suffix}`;
           }
         },
       })
     );
-    $("btnPickLocalDir").addEventListener("click", openLocalPicker);
+    $("btnPickLocalDir").addEventListener("click", () => openLocalPicker("taskLocalPath"));
+    $("btnPickLocalBackupDir")?.addEventListener("click", () =>
+      openLocalPicker("taskLocalBackupDir")
+    );
     $("btnPickRemoteDir").addEventListener("click", openRemotePicker);
     $("btnPickerAddFnos").addEventListener("click", () =>
       pickFnosNativeFolder({
@@ -2644,6 +2806,46 @@
         }
         return;
       }
+      const resyncBtn = ev.target.closest("[data-resync-task]");
+      if (resyncBtn) {
+        if (
+          !window.confirm(
+            "确定重新建立双向同步基线？\n\n本次运行将合并飞牛与 Google Drive 两端现有文件（不会删除任何一端的文件），并重新建立双向对比索引。"
+          )
+        ) {
+          return;
+        }
+        try {
+          await api(`tasks/${encodeURIComponent(resyncBtn.dataset.resyncTask)}/run`, {
+            method: "POST",
+            body: JSON.stringify({ dryRun: false, resync: true, force: false }),
+          });
+          toast("双向基线重建已启动", "ok");
+        } catch (err) {
+          toast(err.message, "err");
+        }
+        return;
+      }
+      const forceBtn = ev.target.closest("[data-force-task]");
+      if (forceBtn) {
+        if (
+          !window.confirm(
+            "确定强制放行本次双向变更？\n\n将跳过单次最大删除比例保护（空目录防清空保护仍然生效），把单端大批量删片或整目录迁移同步到另一端。"
+          )
+        ) {
+          return;
+        }
+        try {
+          await api(`tasks/${encodeURIComponent(forceBtn.dataset.forceTask)}/run`, {
+            method: "POST",
+            body: JSON.stringify({ dryRun: false, resync: false, force: true }),
+          });
+          toast("已强制放行并启动双向同步", "ok");
+        } catch (err) {
+          toast(err.message, "err");
+        }
+        return;
+      }
       const stopBtn = ev.target.closest("[data-stop-task]");
       if (stopBtn) {
         try {
@@ -2728,7 +2930,7 @@
         }
         return;
       }
-      if (ev.target.closest(".task-card-foot, .detail-actions, .live-stop-btn")) {
+      if (ev.target.closest(".task-card-foot, .detail-actions, .detail-error-actions, .live-stop-btn")) {
         return;
       }
       const openCard = ev.target.closest("[data-open-task]");

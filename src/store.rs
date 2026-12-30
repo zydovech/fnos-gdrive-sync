@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::models::{
     APP_NAME, DEFAULT_GITHUB_REPO, DriveQuota, GlobalSettings, RemoteAccount, RunRecord,
-    RuntimeOptions, SyncTask,
+    RuntimeOptions, SyncTask, build_exclude_patterns, normalize_conflict_resolve,
 };
 
 const MAX_HISTORY_RECORDS: usize = 200;
@@ -35,6 +35,7 @@ pub struct Store {
     sa_dir: PathBuf,
     logs_dir: PathBuf,
     updates_dir: PathBuf,
+    bisync_dir: PathBuf,
     static_roots: RwLock<Vec<PathBuf>>,
     dynamic_roots: RwLock<Vec<PathBuf>>,
     state: RwLock<PersistedState>,
@@ -47,8 +48,9 @@ impl Store {
         let sa_dir = data_dir.join("sa");
         let logs_dir = data_dir.join("logs");
         let updates_dir = data_dir.join("updates");
+        let bisync_dir = data_dir.join("bisync");
 
-        for dir in [&data_dir, &sa_dir, &logs_dir, &updates_dir] {
+        for dir in [&data_dir, &sa_dir, &logs_dir, &updates_dir, &bisync_dir] {
             fs::create_dir_all(dir)
                 .with_context(|| format!("创建数据目录失败: {}", dir.display()))?;
             let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
@@ -61,6 +63,7 @@ impl Store {
             sa_dir,
             logs_dir,
             updates_dir,
+            bisync_dir,
             data_dir,
             static_roots: RwLock::new(Vec::new()),
             dynamic_roots: RwLock::new(Vec::new()),
@@ -153,6 +156,50 @@ impl Store {
     }
     pub fn updates_dir(&self) -> &Path {
         &self.updates_dir
+    }
+    pub fn task_bisync_workdir(&self, task_id: &str) -> PathBuf {
+        let safe_id: String = task_id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .collect();
+        let folder = if safe_id.is_empty() {
+            "default".to_string()
+        } else {
+            safe_id
+        };
+        self.bisync_dir.join(folder)
+    }
+
+    /// Returns true if a completed rclone bisync baseline (`*.path1.lst` and `*.path2.lst`)
+    /// exists in the task's dedicated bisync working directory.
+    pub fn has_bisync_baseline(&self, task_id: &str) -> bool {
+        let dir = self.task_bisync_workdir(task_id);
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return false;
+        };
+        let mut has_p1 = false;
+        let mut has_p2 = false;
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let s = name.to_string_lossy();
+            if s.ends_with(".path1.lst") {
+                has_p1 = true;
+            } else if s.ends_with(".path2.lst") {
+                has_p2 = true;
+            }
+            if has_p1 && has_p2 {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Clears cached bisync listings for a task so its next run performs a clean `--resync`.
+    pub fn reset_bisync_state(&self, task_id: &str) {
+        let dir = self.task_bisync_workdir(task_id);
+        if dir.exists() {
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 
     fn merged_root_paths(&self) -> Vec<PathBuf> {
@@ -492,11 +539,35 @@ impl Store {
         if task.interval_minutes < 5 {
             task.interval_minutes = 60;
         }
+        if task.mode == "bisync" {
+            task.direction = "bidirectional".to_string();
+        } else if task.direction == "bidirectional" {
+            task.direction = "upload".to_string();
+        }
+        task.conflict_resolve = normalize_conflict_resolve(&task.conflict_resolve).to_string();
+        task.bisync_max_delete = if task.bisync_max_delete == 0 {
+            50
+        } else {
+            task.bisync_max_delete.clamp(10, 100)
+        };
         task.updated_at = now;
 
+        let mut should_reset_bisync = false;
         let snapshot = {
             let mut st = self.state.write().unwrap();
             if let Some(existing) = st.tasks.iter_mut().find(|t| t.id == task.id) {
+                let prev_excludes =
+                    build_exclude_patterns(&existing.exclude_presets, &existing.exclude_custom);
+                let next_excludes =
+                    build_exclude_patterns(&task.exclude_presets, &task.exclude_custom);
+                if existing.mode != task.mode
+                    || existing.local_path != task.local_path
+                    || existing.remote_id != task.remote_id
+                    || existing.remote_path != task.remote_path
+                    || prev_excludes != next_excludes
+                {
+                    should_reset_bisync = true;
+                }
                 task.created_at = existing.created_at;
                 task.last_run_at = existing.last_run_at;
                 task.last_status = existing.last_status.clone();
@@ -508,6 +579,9 @@ impl Store {
             }
             st.clone()
         };
+        if should_reset_bisync {
+            self.reset_bisync_state(&task.id);
+        }
         self.save_state_snapshot(&snapshot)?;
         Ok(task)
     }
@@ -544,6 +618,7 @@ impl Store {
             st.tasks.remove(pos);
             st.clone()
         };
+        self.reset_bisync_state(id);
         self.save_state_snapshot(&snapshot)
     }
 
@@ -942,6 +1017,98 @@ mod tests {
 
         let reloaded = Store::new(&opts).unwrap();
         assert_eq!(reloaded.get_settings().bw_limit, "");
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn bisync_baseline_resets_automatically_on_route_or_filter_edit_and_delete() {
+        let base = std::env::temp_dir().join(format!("fngdrivesync_bistate_{}", new_short_id()));
+        let data_dir = base.join("data");
+        let sync_dir = base.join("photos");
+        fs::create_dir_all(&sync_dir).unwrap();
+
+        let opts = RuntimeOptions {
+            data_dir: data_dir.to_string_lossy().to_string(),
+            rclone_bin: "rclone".into(),
+            socket_path: None,
+            http_addr: None,
+            gateway_prefix: "/app/fngdrivesync".into(),
+            accessible_paths: vec![sync_dir.to_string_lossy().to_string()],
+            share_paths: vec![],
+            dev_mode: false,
+        };
+        let store = Store::new(&opts).unwrap();
+        let now = Utc::now();
+
+        let saved = store
+            .save_task(SyncTask {
+                id: String::new(),
+                name: "相册双向同步".into(),
+                enabled: true,
+                direction: "upload".into(),
+                mode: "bisync".into(),
+                local_path: sync_dir.to_string_lossy().to_string(),
+                remote_id: "acc1".into(),
+                remote_path: "Photos".into(),
+                use_trash: true,
+                backup_dir: String::new(),
+                local_backup_dir: String::new(),
+                conflict_resolve: "newer".into(),
+                bisync_max_delete: 50,
+                exclude_presets: vec!["nas_system".into()],
+                exclude_custom: String::new(),
+                schedule_type: "interval".into(),
+                interval_minutes: 30,
+                cron_expr: String::new(),
+                watch_enabled: true,
+                watch_debounce_sec: 15,
+                bw_limit: String::new(),
+                transfers: 0,
+                created_at: now,
+                updated_at: now,
+                last_run_at: None,
+                last_status: String::new(),
+                last_summary: String::new(),
+                last_error: String::new(),
+                next_run_at: None,
+            })
+            .unwrap();
+
+        assert_eq!(saved.direction, "bidirectional");
+        assert!(!store.has_bisync_baseline(&saved.id));
+
+        // Simulate completed bisync baseline listings (.path1.lst & .path2.lst).
+        let wd = store.task_bisync_workdir(&saved.id);
+        fs::create_dir_all(&wd).unwrap();
+        fs::write(wd.join("pair.path1.lst"), "listing1").unwrap();
+        // Dry-run listing alone must NOT count as an initialized baseline.
+        fs::write(wd.join("pair.path2.lst-dry"), "dry2").unwrap();
+        assert!(!store.has_bisync_baseline(&saved.id));
+
+        fs::write(wd.join("pair.path2.lst"), "listing2").unwrap();
+        assert!(store.has_bisync_baseline(&saved.id));
+
+        // 1. Editing non-route metadata (name / schedule) preserves baseline.
+        let mut renamed_task = saved.clone();
+        renamed_task.name = "家庭相册双向".into();
+        renamed_task.interval_minutes = 15;
+        store.save_task(renamed_task.clone()).unwrap();
+        assert!(store.has_bisync_baseline(&saved.id));
+
+        // 2. Editing exclude filters resets baseline so next run cleanly executes --resync.
+        let mut filter_edited = renamed_task;
+        filter_edited.exclude_custom = "raw/**\n".into();
+        store.save_task(filter_edited).unwrap();
+        assert!(!store.has_bisync_baseline(&saved.id));
+
+        // Recreate baseline, then verify delete_task cleans up the workdir.
+        fs::create_dir_all(&wd).unwrap();
+        fs::write(wd.join("pair.path1.lst"), "listing1").unwrap();
+        fs::write(wd.join("pair.path2.lst"), "listing2").unwrap();
+        assert!(store.has_bisync_baseline(&saved.id));
+        store.delete_task(&saved.id).unwrap();
+        assert!(!wd.exists());
 
         let _ = fs::remove_dir_all(&base);
     }

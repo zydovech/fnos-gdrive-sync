@@ -83,7 +83,9 @@ impl FileWatcher {
             .store
             .list_tasks()
             .into_iter()
-            .filter(|t| t.enabled && t.watch_enabled && t.direction == "upload")
+            .filter(|t| {
+                t.enabled && t.watch_enabled && (t.direction == "upload" || t.mode == "bisync")
+            })
             .collect();
 
         if tasks.is_empty() {

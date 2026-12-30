@@ -318,7 +318,7 @@
                 <div class="section-head">
                   <div class="head-left">
                     <h2>软件更新</h2>
-                    <span class="badge badge-gray" id="updateCurrentVerBadge">v1.3.8</span>
+                    <span class="badge badge-gray" id="updateCurrentVerBadge">v1.4.0</span>
                   </div>
                   <label class="switch-inline" title="开启后将在空闲时自动下载并热更新到最新版本">
                     <span class="muted">自动更新</span>
@@ -377,7 +377,7 @@
         <div class="status-item">
           <svg class="ico ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 1.5"/></svg>
           <span>面板版本</span>
-          <strong class="tabular" id="sbAppVersion">v1.3.8</strong>
+          <strong class="tabular" id="sbAppVersion">v1.4.0</strong>
         </div>
       </footer>
     </div>
@@ -609,16 +609,28 @@
           <button type="button" class="mode-card active" data-mode="copy">
             <div class="mode-card-head">
               <span>增量备份</span>
-              <span class="badge badge-blue">推荐</span>
+              <span class="badge badge-blue">单向</span>
             </div>
-            <div class="mode-card-desc">仅同步新增与修改，不删除目标文件</div>
+            <div class="mode-card-desc">仅同步新增与修改，不删目标文件</div>
           </button>
           <button type="button" class="mode-card" data-mode="sync">
             <div class="mode-card-head">
               <span>完全镜像</span>
+              <span class="badge badge-amber">单向</span>
             </div>
-            <div class="mode-card-desc">两端完全一致，源端删除也会同步删除</div>
+            <div class="mode-card-desc">源端删除也会单向同步删除目标</div>
           </button>
+          <button type="button" class="mode-card" data-mode="bisync">
+            <div class="mode-card-head">
+              <span>双向同步</span>
+              <span class="badge badge-purple">双向</span>
+            </div>
+            <div class="mode-card-desc">云端或飞牛删照片、调目录双向同步</div>
+          </button>
+        </div>
+
+        <div class="bisync-notice hidden" id="bisyncNoticeBox">
+          首次运行将自动合并两端现有文件建立基线（不删文件）；基线建立后，在 <strong>Google Drive 或飞牛任意一端删除照片、重命名或移动目录</strong> 都会双向同步。建议配合下方<strong>「固定间隔」定时策略</strong>自动拉取云端变更。
         </div>
 
         <!-- 3. Trigger Schedule Segmented Bar -->
@@ -656,7 +668,7 @@
         <div class="clean-switch-row" id="watchOptionRow">
           <div>
             <div class="clean-switch-title">文件变动时自动同步</div>
-            <div class="clean-switch-sub">检测到本地文件增改后自动触发上传</div>
+            <div class="clean-switch-sub" id="watchOptionSub">检测到本地文件增改后自动触发上传</div>
           </div>
           <div class="row-actions" style="gap:10px;">
             <div class="debounce-inline hidden" id="watchDebounceBox">
@@ -688,11 +700,37 @@
             <div class="hidden" id="syncSafetyBox" style="margin-bottom:10px;">
               <label class="check-row" style="margin-bottom:8px;">
                 <input type="checkbox" id="taskUseTrash" checked />
-                <span>镜像删除云端文件时移入回收站（防误删）</span>
+                <span id="taskUseTrashLabel">删除云端文件时移入 Google Drive 回收站（防误删）</span>
               </label>
               <div class="field">
-                <label>删除归档目录（可选）</label>
+                <label id="taskBackupDirLabel">删除归档目录（可选）</label>
                 <input type="text" id="taskBackupDir" placeholder="例如：NAS-Archive/Deleted" />
+              </div>
+            </div>
+
+            <div class="hidden" id="bisyncAdvancedBox" style="margin-bottom:10px;">
+              <div class="form-row">
+                <div class="field">
+                  <label for="taskConflictResolve">双端同时修改冲突策略</label>
+                  <select id="taskConflictResolve">
+                    <option value="newer" selected>保留较新修改（推荐）</option>
+                    <option value="larger">保留较大文件</option>
+                    <option value="path2">Google Drive 云端优先</option>
+                    <option value="path1">飞牛本地版本优先</option>
+                    <option value="none">两份均保留（加 .conflict）</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="taskBisyncMaxDelete">单次最大删除比例保护 (%)</label>
+                  <input type="number" id="taskBisyncMaxDelete" min="10" max="100" value="50" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="taskLocalBackupDir">飞牛本地删除归档目录（可选，留空则直接同步删除）</label>
+                <div class="input-group">
+                  <input type="text" id="taskLocalBackupDir" class="mono" placeholder="留空直接删除；或选择平级的已授权归档目录" />
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnPickLocalBackupDir">浏览</button>
+                </div>
               </div>
             </div>
 
